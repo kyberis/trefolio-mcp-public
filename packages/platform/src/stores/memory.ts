@@ -26,11 +26,13 @@ export class MemoryStores implements Stores {
   async activateCredits(token: string, isPaid: (h: string) => Promise<boolean>): Promise<CreditsState | null> {
     const c = this.credits.get(token);
     if (!c) return null;
+    let activatedNow = false;
     if (c.status === "pending" && (await isPaid(c.paymentHash)) && c.status === "pending") {
       c.status = "active";
       c.balance = c.amount;
+      activatedNow = true;
     }
-    return { status: c.status, balance: c.balance };
+    return { status: c.status, balance: c.balance, activatedNow, paymentHash: c.paymentHash };
   }
   async balance(token: string) {
     const c = this.credits.get(token);

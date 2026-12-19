@@ -104,14 +104,14 @@ export class DynamoStores implements Stores {
           ExpressionAttributeValues: { ":active": "active", ":pending": "pending" },
           ReturnValues: "ALL_NEW",
         }));
-        return { status: "active", balance: Number(r.Attributes!.balance) };
+        return { status: "active", balance: Number(r.Attributes!.balance), activatedNow: true, paymentHash: String(it.paymentHash) };
       } catch (e) {
         if (!isCondFail(e)) throw e;
         const again = await this.get(`CRED#${token}`);
-        return { status: again!.status as CreditsState["status"], balance: Number(again!.balance) };
+        return { status: again!.status as CreditsState["status"], balance: Number(again!.balance), activatedNow: false, paymentHash: String(it.paymentHash) };
       }
     }
-    return { status: it.status as CreditsState["status"], balance: Number(it.balance) };
+    return { status: it.status as CreditsState["status"], balance: Number(it.balance), activatedNow: false, paymentHash: String(it.paymentHash) };
   }
 
   async balance(token: string) {

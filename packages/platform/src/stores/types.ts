@@ -47,7 +47,7 @@ export interface DayStats {
   byTool: Record<string, { calls: number; paidCalls: number; sats: number }>;
 }
 
-export type CreditsState = { status: "pending" | "active"; balance: number };
+export type CreditsState = { status: "pending" | "active"; balance: number; activatedNow: boolean; paymentHash: string };
 
 export interface Stores {
   claimPreimage(paymentHash: string, ttlSec: number): Promise<boolean>;

@@ -1,0 +1,46 @@
+import { Hono } from "hono";
+import type { AppDeps } from "./deps.ts";
+import { executeCall, parseAuthorization } from "./billing/gate.ts";
+import { handleMcp } from "./mcp.ts";
+import { llmsTxt, openApiDoc, pricingDoc, PRIVACY, serverJson, wellKnown } from "./discovery.ts";
+
+const CACHE = { "Cache-Control": "public, max-age=60" };
+
+export function createOrchestrator(deps: AppDeps) {
+  const app = new Hono();
+  const base = deps.config.publicBaseUrl;
+
+  app.get("/healthz", (c) => c.json({ ok: true }));
+  app.get("/pricing.json", async (c) => c.json(pricingDoc(deps.domains, await deps.settings.get(), base), 200, CACHE));
+  app.get("/openapi.json", async (c) => c.json(openApiDoc(deps.domains, await deps.settings.get(), base), 200, CACHE));
+  app.get("/server.json", (c) => c.json(serverJson(base), 200, CACHE));
+  app.get("/.well-known/mcp.json", async (c) => c.json(wellKnown(deps.domains, await deps.settings.get(), base), 200, CACHE));
+  app.get("/llms.txt", async (c) => c.text(llmsTxt(deps.domains, await deps.settings.get(), base), 200, CACHE));
+  app.get("/privacy", (c) => c.text(PRIVACY, 200, CACHE));
+  app.get("/", async (c) => c.text(llmsTxt(deps.domains, await deps.settings.get(), base), 200, CACHE));
+
+  app.all("/mcp", (c) => handleMcp(c.req.raw, deps, "all"));
+  app.all("/mcp/:domain", (c) => {
+    const d = deps.domains.find((x) => x.name === c.req.param("domain"));
+    if (!d) return c.json({ error: "unknown_endpoint", message: "See /.well-known/mcp.json for endpoints." }, 404);
+    return handleMcp(c.req.raw, deps, [d]);
+  });
+
+  app.post("/v1/:tool", async (c) => {
+    let args: Record<string, unknown> = {};
+    const raw = await c.req.text();
+    if (raw.trim()) {
+      try {
+        args = JSON.parse(raw);
+      } catch {
+        return c.json({ error: "invalid_input", message: "Body must be JSON." }, 400);
+      }
+    }
+    const auth = parseAuthorization(c.req.header("authorization") ?? null);
+    const out = await executeCall({ tool: c.req.param("tool"), args, l402: auth.l402, creditsToken: auth.creditsToken, headers: c.req.raw.headers }, deps);
+    return c.json(out.body, out.status as 200, out.headers);
+  });
+
+  app.notFound((c) => c.json({ error: "not_found", message: "See /llms.txt" }, 404));
+  return app;
+}

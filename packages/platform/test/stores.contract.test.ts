@@ -21,8 +21,9 @@ describe.each(impls)("Stores contract (%s)", (_name, make) => {
 
   it("activates prepaid credits only once the invoice is paid, then debits", async () => {
     await s.createCredits("tok1", "ph1", 1000);
-    expect(await s.activateCredits("tok1", async () => false)).toEqual({ status: "pending", balance: 0 });
-    expect(await s.activateCredits("tok1", async () => true)).toEqual({ status: "active", balance: 1000 });
+    expect(await s.activateCredits("tok1", async () => false)).toMatchObject({ status: "pending", balance: 0, activatedNow: false });
+    expect(await s.activateCredits("tok1", async () => true)).toEqual({ status: "active", balance: 1000, activatedNow: true, paymentHash: "ph1" });
+    expect(await s.activateCredits("tok1", async () => true)).toMatchObject({ status: "active", balance: 1000, activatedNow: false });
     expect(await s.debit("tok1", 300)).toBe(true);
     expect(await s.debit("tok1", 800)).toBe(false);
     expect(await s.balance("tok1")).toBe(700);

@@ -3,6 +3,8 @@
 phoenixd recibe los sats de los agentes. Corre en la máquina del operador (Mac Studio) con Docker, sin puertos abiertos: Cloudflare Tunnel lo publica en `ln.trefolio.com` y Cloudflare Access solo deja pasar a quien tiene el token de servicio (las Lambdas).
 
 > **La semilla es el dinero.** Claude no la ve ni la toca. Si se pierde `seed.dat` sin backup, se pierden los fondos.
+>
+> Los pasos marcados 🔒 muestran secretos: córrelos **solo en tu app Terminal**, nunca con `!` dentro de Claude Code (lo que imprime `!` queda en la conversación).
 
 ## 0. Que la máquina no se duerma
 
@@ -28,7 +30,7 @@ Se crean en `~/.phoenix/`:
 - `phoenix.conf`: `http-password` (acceso total, puede gastar) y `http-password-limited-access` (solo puede crear facturas y leer pagos).
 - La base de datos de canales.
 
-## 2. Backup de la semilla (offline)
+## 2. Backup de la semilla (offline) 🔒
 
 ```bash
 cat ~/.phoenix/seed.dat
@@ -36,7 +38,7 @@ cat ~/.phoenix/seed.dat
 
 Escribe las 12 palabras en papel (o en un medio desconectado) y guárdalo en un lugar seguro. No las pegues en chats, mails, notas en la nube ni en Claude. Si alguna vez restauras, usa esa semilla en **una sola** instancia de phoenixd: compartirla entre dos nodos causa cierres forzados de canal.
 
-## 3. Contraseña limitada para las Lambdas
+## 3. Contraseña limitada para las Lambdas 🔒
 
 ```bash
 grep http-password-limited-access ~/.phoenix/phoenix.conf
@@ -66,7 +68,7 @@ Las Lambdas no tienen IP fija, así que el túnel se protege con un token de ser
 2. *Access → Applications → Add → Self-hosted*: dominio `ln.trefolio.com`. Política: acción **Service Auth**, regla *Include → Service Token → trefolio-lambda*. Sin otras políticas.
 3. *Security → Bots*: si Bot Fight Mode está activo, crea una excepción para `ln.trefolio.com`, o puede desafiar a las IPs de AWS.
 
-## 6. Probar desde esta máquina
+## 6. Probar desde esta máquina 🔒
 
 ```bash
 LIMITED=$(grep http-password-limited-access ~/.phoenix/phoenix.conf | cut -d= -f2)
@@ -83,7 +85,7 @@ phoenixd compra liquidez entrante automáticamente (por defecto 2.000.000 sats d
 - Un pago suficientemente grande para cubrir la comisión de servicio (~1 % de la liquidez pedida) más la de minería abre el canal enseguida.
 - Un pago **demasiado chico** (como los 300–500 sats de un agente) se suma al **fee credit, que no es reembolsable**, y el agente no ve un error.
 
-Por eso, **antes de activar el cobro en el backend**, crea una factura grande y págala desde tu propia wallet para abrir el canal. Calcula el monto con https://phoenix.acinq.co/server/auto-liquidity (suele ser de decenas de miles de sats).
+El cobro viene **activado** por defecto. Por eso, **antes de cargar los CNAME de `mcp`/`backend`** (paso 6 de `docs/deploy-aws.md`), crea una factura grande y págala desde tu propia wallet para abrir el canal. Calcula el monto con https://phoenix.acinq.co/server/auto-liquidity (suele ser de decenas de miles de sats).
 
 ```bash
 docker compose -f host/compose.yml exec phoenixd ./phoenix-cli createinvoice --amountSat=<monto> --description="abrir canal"

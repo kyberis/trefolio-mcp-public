@@ -14,4 +14,5 @@ buildApp(app, {
   alertEmail: ctx("alertEmail") ?? "",
   distDir: resolve(dirname(fileURLToPath(import.meta.url)), "../../dist"),
   reservedConcurrency: ctx("reservedConcurrency") ? Number(ctx("reservedConcurrency")) : undefined,
+  originVersion: ctx("originVersion"),
 });

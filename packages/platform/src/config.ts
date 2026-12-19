@@ -22,12 +22,19 @@ export type SsmReader = (names: string[]) => Promise<Record<string, string>>;
 const SECRETS = ["L402_ROOT_KEY", "ADMIN_PASSWORD", "SESSION_SECRET", "IP_HASH_SALT", "ORIGIN_VERIFY", "PHOENIXD_URL", "PHOENIXD_PASSWORD", "CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET", "RESEND_API_KEY"] as const;
 const REQUIRED = ["L402_ROOT_KEY", "ADMIN_PASSWORD", "SESSION_SECRET", "IP_HASH_SALT"] as const;
 
+/** SSM GetParameters accepts at most 10 names per call. */
+export async function readSsmInBatches(names: string[], read: SsmReader): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (let i = 0; i < names.length; i += 10) Object.assign(out, await read(names.slice(i, i + 10)));
+  return out;
+}
+
 export function defaultSsmReader(prefix: string): SsmReader {
   const ssm = new SSMClient({});
-  return async (names) => {
-    const r = await ssm.send(new GetParametersCommand({ Names: names.map((n) => `${prefix}${n}`), WithDecryption: true }));
+  return (names) => readSsmInBatches(names, async (batch) => {
+    const r = await ssm.send(new GetParametersCommand({ Names: batch.map((n) => `${prefix}${n}`), WithDecryption: true }));
     return Object.fromEntries((r.Parameters ?? []).map((p) => [p.Name!.slice(prefix.length), p.Value ?? ""]));
-  };
+  });
 }
 
 /** Secrets come from SSM (prod, SECRETS_SOURCE=ssm) or env (local). Fails fast if a required one is missing. */

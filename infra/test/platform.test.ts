@@ -114,6 +114,18 @@ describe("cloudfront", () => {
       expect(c.PriceClass).toBe("PriceClass_100");
     }
   });
+  it("orchestrator forwards Authorization (L402 / Bearer) by keying the cache on it; backend never caches", () => {
+    const policies = resources(t).filter(([, r]) => r.Type === "AWS::CloudFront::CachePolicy");
+    expect(policies.length).toBe(1);
+    const c = policies[0][1].Properties.CachePolicyConfig;
+    expect(c.ParametersInCacheKeyAndForwardedToOrigin.HeadersConfig).toEqual({ HeaderBehavior: "whitelist", Headers: ["authorization"] });
+    expect([c.MinTTL, c.DefaultTTL, c.MaxTTL]).toEqual([0, 0, 1]);
+    const dists = resources(t).filter(([, r]) => r.Type === "AWS::CloudFront::Distribution").map(([, r]) => r.Properties.DistributionConfig);
+    const mcp = dists.find((d) => d.Aliases[0] === "mcp.trefolio.com")!;
+    const backend = dists.find((d) => d.Aliases[0] === "backend.trefolio.com")!;
+    expect(mcp.DefaultCacheBehavior.CachePolicyId).toEqual({ Ref: policies[0][0] });
+    expect(backend.DefaultCacheBehavior.CachePolicyId).toBe("4135ea2d-6df8-44a3-9df3-4b5a84be39ad"); // CachingDisabled
+  });
   it("the viewer function overwrites x-trefolio-viewer-ip with the real viewer IP", () => {
     const fn = resources(t).find(([, r]) => r.Type === "AWS::CloudFront::Function")![1].Properties;
     expect(fn.FunctionCode).toContain("event.viewer.ip");

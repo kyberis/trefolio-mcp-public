@@ -56,11 +56,36 @@ function existingNames(o) {
   return new Set(out.map((n) => n.slice(o.prefix.length)));
 }
 
-function ask(question, { hidden }) {
+export function ask(question, { hidden }, input = process.stdin, output = process.stdout) {
+  if (!hidden || !input.isTTY) {
+    return new Promise((resolve) => {
+      const rl = createInterface({ input, output });
+      rl.question(question, (a) => { rl.close(); resolve(a.trim()); });
+    });
+  }
+  // Raw mode: characters are read one by one and never echoed.
   return new Promise((resolve) => {
-    const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    if (hidden) rl._writeToOutput = (s) => { if (s.startsWith(question)) rl.output.write(s); };
-    rl.question(question, (a) => { rl.close(); if (hidden) process.stdout.write("\n"); resolve(a.trim()); });
+    output.write(question);
+    let value = "";
+    input.setRawMode(true);
+    input.resume();
+    input.setEncoding("utf8");
+    const onData = (chunk) => {
+      for (const ch of chunk) {
+        if (ch === "\r" || ch === "\n") { done(); return; }
+        if (ch === "\u0003") { input.setRawMode(false); output.write("\n"); process.exit(130); }
+        if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1);
+        else value += ch;
+      }
+    };
+    const done = () => {
+      input.off("data", onData);
+      input.setRawMode(false);
+      input.pause();
+      output.write("\n");
+      resolve(value.trim());
+    };
+    input.on("data", onData);
   });
 }
 

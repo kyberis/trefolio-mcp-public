@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { loadConfig } from "../src/index.ts";
+import { loadConfig, readSsmInBatches } from "../src/index.ts";
 
 const env = {
   L402_ROOT_KEY: "k".repeat(32), ADMIN_PASSWORD: "pw", SESSION_SECRET: "s".repeat(32), IP_HASH_SALT: "salt",
@@ -46,5 +46,15 @@ describe("loadConfig", () => {
     const ssm = async (names: string[]) => Object.fromEntries(names.map((n) => [n, `ssm-${n}`]));
     const c = await loadConfig({ ...rest, SECRETS_SOURCE: "ssm", SSM_PREFIX: "/trefolio-mcp/prod/" }, ssm);
     expect(c.adminPassword).toBe("ssm-ADMIN_PASSWORD");
+  });
+});
+
+describe("SSM reads", () => {
+  it("asks SSM for at most 10 names per GetParameters call", async () => {
+    const calls: string[][] = [];
+    const names = Array.from({ length: 23 }, (_, i) => `N${i}`);
+    const out = await readSsmInBatches(names, async (batch) => { calls.push(batch); return Object.fromEntries(batch.map((n) => [n, n.toLowerCase()])); });
+    expect(calls.map((c) => c.length)).toEqual([10, 10, 3]);
+    expect(out.N22).toBe("n22");
   });
 });

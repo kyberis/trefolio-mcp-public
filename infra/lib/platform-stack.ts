@@ -22,6 +22,7 @@ export interface PlatformProps extends StackProps {
   distDir: string;
   certificate: acm.ICertificate;
   reservedConcurrency?: number;
+  originVersion?: string;
 }
 
 /** Our viewer-request function: the only trusted source of the viewer IP (overwrites anything the client sent). */
@@ -61,6 +62,18 @@ export class PlatformStack extends Stack {
       comment: "Sets x-trefolio-viewer-ip from the real viewer IP",
     });
 
+    // CloudFront only forwards Authorization (L402 / Bearer credits) if it is part of the cache key.
+    // TTLs 0/0/1: nothing is effectively cached; POST responses are never cached anyway.
+    const withAuthorization = new cloudfront.CachePolicy(this, "AuthorizationPassThrough", {
+      comment: "Forward Authorization to the origin; effectively no caching",
+      minTtl: Duration.seconds(0),
+      defaultTtl: Duration.seconds(0),
+      maxTtl: Duration.seconds(1),
+      headerBehavior: cloudfront.CacheHeaderBehavior.allowList("authorization"),
+      queryStringBehavior: cloudfront.CacheQueryStringBehavior.none(),
+      cookieBehavior: cloudfront.CacheCookieBehavior.none(),
+    });
+
     const site = (name: "orchestrator" | "backend", host: string) => {
       const logGroup = new logs.LogGroup(this, `${name}Logs`, { retention: logs.RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY });
       const fn = new lambda.Function(this, `${name}Fn`, {
@@ -80,6 +93,8 @@ export class PlatformStack extends Stack {
           PUBLIC_BASE_URL: `https://${mcpHost}`,
           BACKEND_BASE_URL: `https://${backendHost}`,
           NODE_OPTIONS: "--enable-source-maps",
+          // Bump with -c originVersion=N after rotating ORIGIN_VERIFY: forces fresh Lambda environments.
+          ...(p.originVersion ? { ORIGIN_VERSION: p.originVersion } : {}),
         },
       });
       table.grantReadWriteData(fn);
@@ -103,7 +118,8 @@ export class PlatformStack extends Stack {
           origin: new origins.FunctionUrlOrigin(url, { customHeaders: { "x-origin-verify": originVerify } }),
           viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
           allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
-          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+          // The backend never needs Authorization (cookie session) and must never be cached.
+          cachePolicy: name === "orchestrator" ? withAuthorization : cloudfront.CachePolicy.CACHING_DISABLED,
           originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
           functionAssociations: [{ function: viewerIp, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
         },

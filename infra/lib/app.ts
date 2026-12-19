@@ -10,6 +10,7 @@ export interface AppOptions {
   alertEmail: string;
   distDir: string;
   reservedConcurrency?: number;
+  originVersion?: string;
 }
 
 export function buildApp(app: App, o: AppOptions) {
@@ -28,6 +29,7 @@ export function buildApp(app: App, o: AppOptions) {
     distDir: o.distDir,
     certificate: certs.certificate,
     reservedConcurrency: o.reservedConcurrency,
+    originVersion: o.originVersion,
   });
   platform.addDependency(certs);
   return { certs, platform };

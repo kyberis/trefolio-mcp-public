@@ -15,8 +15,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "node scripts/build.mjs",
     "e2e": "node scripts/e2e.mjs",
-    "docker:up": "npm run build && docker compose -f docker/compose.yml up -d --build",
-    "docker:down": "docker compose -f docker/compose.yml down"
+    "docker:up": "npm run build && docker compose -f docker/compose.yml up -d --build && node scripts/ln-setup.mjs",
+    "docker:down": "docker compose -f docker/compose.yml down",
+    "docker:reset": "docker compose -f docker/compose.yml down -v",
+    "docker:logs": "docker compose -f docker/compose.yml logs -f orchestrator backend",
+    "ln:setup": "node scripts/ln-setup.mjs",
+    "test:dynamo": "DYNAMODB_ENDPOINT=http://localhost:8000 vitest run packages/platform/test/stores.contract.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

@@ -12,9 +12,10 @@ export const config = {
   lightning: { backend: "fake" as const, url: "" },
   publicBaseUrl: "https://mcp.trefolio.localhost",
   backendBaseUrl: "https://backend.trefolio.localhost",
+  captureBodies: false,
 };
 
-export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<Settings>; now?: () => Date; toolTimeoutMs?: number } = {}) {
+export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<Settings>; now?: () => Date; toolTimeoutMs?: number; captureBodies?: boolean } = {}) {
   const stores = new MemoryStores();
   const lightning = new FakeLightningNode();
   const domains = opts.domains ?? registryDomains;
@@ -22,7 +23,7 @@ export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<S
   let clock = opts.now ?? (() => new Date("2026-12-19T10:00:00Z"));
   const settings = new SettingsCache(stores, domains, { ttlMs: 0 });
   const ecb = createEcbClient({ fetch: fixtureFetch().fetch, cache: new MemoryCache() });
-  const app = createOrchestrator({ domains, stores, lightning, settings, config, services: { ecb }, now: () => clock(), toolTimeoutMs: opts.toolTimeoutMs });
+  const app = createOrchestrator({ domains, stores, lightning, settings, config: { ...config, captureBodies: opts.captureBodies ?? false }, services: { ecb }, now: () => clock(), toolTimeoutMs: opts.toolTimeoutMs });
   return { app, stores, lightning, setNow: (f: () => Date) => { clock = f; } };
 }
 

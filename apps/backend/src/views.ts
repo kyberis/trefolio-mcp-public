@@ -20,6 +20,7 @@ export const layout = (title: string, body: H, nav = true) => html`<!doctype htm
   fieldset { border: 1px solid var(--b); border-radius: 8px; margin: 0 0 1rem; } label { display: inline-block; margin: .25rem 1rem .25rem 0; }
   input[type=number] { width: 7rem; } button { padding: .4rem .9rem; } .err { color: #c33; } .muted { opacity: .7; }
   code { font-size: 12px; }
+  pre { background: #8881; border: 1px solid var(--b); border-radius: 8px; padding: .75rem; overflow: auto; max-height: 60vh; font-size: 12px; }
 </style></head><body>
 ${nav ? html`<header><b>trefolio MCP</b><a href="/">Resumen</a><a href="/settings">Configuración</a><a href="/clients">Clientes</a><a href="/calls">Llamadas</a><a href="/payments">Pagos</a>
 <form method="post" action="/logout"><button>Salir</button></form></header>` : ""}

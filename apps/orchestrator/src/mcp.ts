@@ -35,7 +35,7 @@ export async function handleMcp(req: Request, deps: AppDeps, scope: DomainManife
       },
       async (args: Record<string, unknown>) => {
         const { l402, credits_token, ...rest } = args as { l402?: string; credits_token?: string };
-        return toResult(await executeCall({ tool: def.name, args: rest, l402: l402 ?? auth.l402, creditsToken: credits_token ?? auth.creditsToken, headers: req.headers }, deps));
+        return toResult(await executeCall({ tool: def.name, args: rest, l402: l402 ?? auth.l402, creditsToken: credits_token ?? auth.creditsToken, headers: req.headers, transport: "mcp" }, deps));
       },
     );
   }
@@ -43,7 +43,7 @@ export async function handleMcp(req: Request, deps: AppDeps, scope: DomainManife
     server.registerTool(
       name,
       { description: t.description, inputSchema: t.input.shape, annotations: { readOnlyHint: name !== "buy_credits", openWorldHint: false } },
-      async (args: Record<string, unknown>) => toResult(await executeCall({ tool: name, args, headers: req.headers }, deps)),
+      async (args: Record<string, unknown>) => toResult(await executeCall({ tool: name, args, headers: req.headers, transport: "mcp" }, deps)),
     );
   }
 

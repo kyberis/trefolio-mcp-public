@@ -121,3 +121,27 @@ describe("usage", () => {
     expect((await backend.request("/payments?month=2026-12", { headers: { cookie } })).status).toBe(200);
   });
 });
+
+describe("call detail (local capture)", () => {
+  it("shows request and response JSON, escaped, linked from /calls", async () => {
+    const orch = makeApp({ captureBodies: true });
+    const backend = createBackend({ stores: orch.stores, domains, settings: new SettingsCache(orch.stores, domains, { ttlMs: 0 }), config: { ...config, captureBodies: true }, now: () => new Date("2026-12-19T10:00:00Z") });
+    await rest(orch.app, "pt_capital_gains", capitalGainsArgs, { "user-agent": "<script>alert(1)</script>" });
+    const { cookie } = await login(backend);
+    const list = await (await backend.request("/calls?day=2026-12-19", { headers: { cookie } })).text();
+    const id = orch.stores.calls[0].id!;
+    expect(list).toContain(`/calls/${id}`);
+    const detail = await (await backend.request(`/calls/${id}`, { headers: { cookie } })).text();
+    expect(detail).toContain("payment_required");
+    expect(detail).toContain("AAPL");
+    expect(detail).not.toContain("<script>alert(1)</script>");
+    expect(detail).toContain("&lt;script&gt;");
+  });
+  it("says when a call has no captured body", async () => {
+    const { backend } = setup();
+    const { cookie } = await login(backend);
+    const r = await backend.request("/calls/nope", { headers: { cookie } });
+    expect(r.status).toBe(404);
+    expect(await r.text()).toMatch(/CAPTURE_BODIES/);
+  });
+});

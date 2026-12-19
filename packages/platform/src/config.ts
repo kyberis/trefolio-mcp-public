@@ -10,6 +10,8 @@ export interface Config {
   lightning: { backend: "lnd" | "phoenixd" | "fake"; url: string; macaroonPath?: string; tlsCertPath?: string; phoenixdPassword?: string };
   publicBaseUrl: string;
   backendBaseUrl: string;
+  /** Local debugging: store full request/response of each call for 24 h. Refused in prod. */
+  captureBodies: boolean;
 }
 
 type Env = Record<string, string | undefined>;
@@ -33,6 +35,10 @@ export async function loadConfig(env: Env, ssm?: SsmReader): Promise<Config> {
     const reader = ssm ?? defaultSsmReader(env.SSM_PREFIX ?? "/trefolio-mcp/prod/");
     secrets = { ...env, ...(await reader([...SECRETS])) };
   }
+  const captureBodies = env.CAPTURE_BODIES === "true";
+  if (captureBodies && env.SECRETS_SOURCE === "ssm") {
+    throw new Error("CAPTURE_BODIES=true is only allowed in local development (privacy: tax inputs are never stored in prod)");
+  }
   const missing = REQUIRED.filter((k) => !secrets[k]);
   if (missing.length) throw new Error(`Missing required secrets: ${missing.join(", ")}`);
   const backend = (env.LIGHTNING_BACKEND ?? "lnd") as Config["lightning"]["backend"];
@@ -48,5 +54,6 @@ export async function loadConfig(env: Env, ssm?: SsmReader): Promise<Config> {
       : { backend, url: env.LND_REST_URL ?? "", macaroonPath: env.LND_MACAROON_PATH, tlsCertPath: env.LND_TLS_CERT_PATH },
     publicBaseUrl: env.PUBLIC_BASE_URL ?? "https://mcp.trefolio.com",
     backendBaseUrl: env.BACKEND_BASE_URL ?? "https://backend.trefolio.com",
+    captureBodies,
   };
 }

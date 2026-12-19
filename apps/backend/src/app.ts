@@ -168,6 +168,17 @@ export function createBackend(deps: BackendDeps) {
       <form><input type="date" name="day" value="${day}"> <button>Ver</button></form>${callsTable(calls)}`));
   });
 
+  app.get("/calls/:id", async (c) => {
+    const body = await deps.stores.getCallBody(c.req.param("id"));
+    if (!body) {
+      return c.html(layout("Llamada", html`<h2>Sin detalle</h2><p>Esta llamada no tiene pedido/respuesta guardados. Solo se capturan en local con <code>CAPTURE_BODIES=true</code>, y se borran a las 24 h.</p>`), 404);
+    }
+    return c.html(layout("Llamada", html`<h2>Llamada <code>${c.req.param("id")}</code></h2>
+      <p class="muted">Captura local (CAPTURE_BODIES). Se borra a las 24 h. En producción nunca se guarda.</p>
+      <h3>Pedido</h3><pre>${JSON.stringify(body.request, null, 2)}</pre>
+      <h3>Respuesta</h3><pre>${JSON.stringify(body.response, null, 2)}</pre>`));
+  });
+
   app.get("/payments", async (c) => {
     const month = c.req.query("month") ?? deps.now().toISOString().slice(0, 7);
     const pays = await deps.stores.listPayments(month, 1000);
@@ -193,9 +204,9 @@ function loginForm(error?: string) {
     <form method="post" action="/login"><label>Contraseña <input type="password" name="password" autofocus required></label> <button>Entrar</button></form>`;
 }
 
-function callsTable(calls: { at: string; tool: string; client: string; outcome: string; sats: number; latencyMs: number; userAgent: string }[]) {
-  return html`<table><tr><th>Hora</th><th>Herramienta</th><th>Cliente</th><th>Resultado</th><th class="num">Sats</th><th class="num">ms</th><th>User-Agent</th></tr>
-    ${calls.map((x) => html`<tr><td>${x.at.slice(0, 19)}</td><td>${x.tool}</td><td><a href="/clients/${encodeURIComponent(x.client)}"><code>${x.client}</code></a></td><td>${x.outcome}</td><td class="num">${num(x.sats)}</td><td class="num">${num(x.latencyMs)}</td><td>${x.userAgent}</td></tr>`)}</table>`;
+function callsTable(calls: { id?: string; at: string; tool: string; client: string; outcome: string; sats: number; latencyMs: number; userAgent: string }[]) {
+  return html`<table><tr><th>Hora</th><th>Herramienta</th><th>Cliente</th><th>Resultado</th><th class="num">Sats</th><th class="num">ms</th><th>User-Agent</th><th>Detalle</th></tr>
+    ${calls.map((x) => html`<tr><td>${x.at.slice(0, 19)}</td><td>${x.tool}</td><td><a href="/clients/${encodeURIComponent(x.client)}"><code>${x.client}</code></a></td><td>${x.outcome}</td><td class="num">${num(x.sats)}</td><td class="num">${num(x.latencyMs)}</td><td>${x.userAgent}</td><td>${x.id ? html`<a href="/calls/${x.id}">ver</a>` : ""}</td></tr>`)}</table>`;
 }
 
 function settingsForm(s: Settings, domains: DomainManifest[], saved: boolean, errors: string[] = []) {

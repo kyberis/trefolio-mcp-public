@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Outcome } from "@trefolio/platform";
 import type { AppDeps } from "../deps.ts";
 import { toolIndex } from "../deps.ts";
@@ -13,6 +14,7 @@ export interface CallInput {
   /** From the MCP `credits_token` argument or `Authorization: Bearer <token>`. */
   creditsToken?: string;
   headers: Headers;
+  transport?: "rest" | "mcp";
 }
 
 export interface CallOutput {
@@ -31,6 +33,23 @@ const LATE_REFUND_WINDOW_SEC = 7 * 86400;
 const PREIMAGE_TTL_SEC = 30 * 86400;
 const DEFAULT_TOOL_TIMEOUT_MS = 25000;
 const TIMED_OUT = Symbol("timed_out");
+const CAPTURE_TTL_SEC = 86400;
+
+/** Local debugging snapshot (CAPTURE_BODIES). Payment secrets are masked. */
+function captured(input: CallInput, userAgent: string, out: CallOutput) {
+  const pre = input.l402?.split(":")[1];
+  return {
+    request: {
+      transport: input.transport ?? "rest",
+      tool: input.tool,
+      args: input.args,
+      ...(input.l402 ? { l402: `…:${(pre ?? "").slice(0, 6)}…` } : {}),
+      ...(input.creditsToken ? { credits_token: `${input.creditsToken.slice(0, 8)}…` } : {}),
+      user_agent: userAgent,
+    },
+    response: { status: out.status, body: out.body },
+  };
+}
 
 async function safe<T, F>(fn: () => Promise<T>, fallback: F): Promise<T | F> {
   try {
@@ -83,7 +102,9 @@ export async function executeCall(input: CallInput, deps: AppDeps): Promise<Call
 
   // Telemetry is best-effort: a DynamoDB hiccup must never cost an agent a paid result.
   const finish = async (out: CallOutput): Promise<CallOutput> => {
-    await safe(() => deps.stores.recordCall({ at: now.toISOString(), tool: input.tool, client, outcome, sats, latencyMs: Date.now() - started, userAgent }), undefined);
+    const id = deps.config.captureBodies ? randomUUID() : undefined;
+    await safe(() => deps.stores.recordCall({ ...(id ? { id } : {}), at: now.toISOString(), tool: input.tool, client, outcome, sats, latencyMs: Date.now() - started, userAgent }), undefined);
+    if (id) await safe(() => deps.stores.recordCallBody(id, captured(input, userAgent, out), CAPTURE_TTL_SEC), undefined);
     return out;
   };
 

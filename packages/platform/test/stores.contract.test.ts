@@ -79,6 +79,14 @@ describe.each(impls)("Stores contract (%s)", (_name, make) => {
     expect(await s.getClient("ip:blk")).toMatchObject({ label: "scraper", blocked: true });
   });
 
+  it("stores and returns captured call bodies (local debug only)", async () => {
+    await s.recordCall({ id: "call-1", tool: "t", client: "ip:body", latencyMs: 1, userAgent: "x", at: "2026-12-19T13:00:00.000Z", outcome: "free", sats: 0 });
+    expect((await s.listCalls("2026-12-19", 50)).find((c) => c.client === "ip:body")?.id).toBe("call-1");
+    expect(await s.getCallBody("call-1")).toBeNull();
+    await s.recordCallBody("call-1", { request: { a: 1 }, response: { status: 200, body: { ok: true } } }, 3600);
+    expect(await s.getCallBody("call-1")).toEqual({ request: { a: 1 }, response: { status: 200, body: { ok: true } } });
+  });
+
   it("records payments by month", async () => {
     await s.recordPayment({ at: "2026-12-19T12:00:00.000Z", paymentHash: "ph9", tool: "pt_capital_gains", sats: 500, method: "l402", client: "ip:abc" });
     const p = await s.listPayments("2026-12", 10);

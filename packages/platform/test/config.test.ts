@@ -18,6 +18,13 @@ describe("loadConfig", () => {
     const { L402_ROOT_KEY: _drop, ...rest } = env;
     await expect(loadConfig(rest)).rejects.toThrow(/L402_ROOT_KEY/);
   });
+  it("enables body capture only outside prod", async () => {
+    expect((await loadConfig(env)).captureBodies).toBe(false);
+    expect((await loadConfig({ ...env, CAPTURE_BODIES: "true" })).captureBodies).toBe(true);
+    const ssm = async (names: string[]) => Object.fromEntries(names.map((n) => [n, `ssm-${n}`]));
+    await expect(loadConfig({ ...env, CAPTURE_BODIES: "true", SECRETS_SOURCE: "ssm" }, ssm)).rejects.toThrow(/CAPTURE_BODIES/);
+  });
+
   it("reads secrets from SSM when SECRETS_SOURCE=ssm", async () => {
     const { L402_ROOT_KEY: _a, ADMIN_PASSWORD: _b, SESSION_SECRET: _c, IP_HASH_SALT: _d, ...rest } = env;
     const ssm = async (names: string[]) => Object.fromEntries(names.map((n) => [n, `ssm-${n}`]));

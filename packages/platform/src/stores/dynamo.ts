@@ -4,7 +4,7 @@ import {
   type QueryCommandInput,
 } from "@aws-sdk/lib-dynamodb";
 import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
-import type { CallEvent, ClientRecord, CreditsState, DayStats, Outcome, PaymentEvent, Stores } from "./types.ts";
+import type { CallBody, CallEvent, ClientRecord, CreditsState, DayStats, Outcome, PaymentEvent, Stores } from "./types.ts";
 import { newCreditsToken, PAID_OUTCOMES } from "./types.ts";
 import type { Settings } from "../settings.ts";
 
@@ -190,6 +190,16 @@ export class DynamoStores implements Stores {
     await this.doc.send(new PutCommand({ TableName: this.table, Item: { pk: `PAYS#${e.at.slice(0, 7)}`, sk: `${e.at}#${e.paymentHash}`, ...e } }));
   }
 
+  async recordCallBody(id: string, body: CallBody, ttlSec: number) {
+    let data = JSON.stringify(body);
+    if (data.length > 350_000) data = JSON.stringify({ truncated: true, preview: data.slice(0, 350_000) });
+    await this.doc.send(new PutCommand({ TableName: this.table, Item: { pk: `BODY#${id}`, sk: "_", data, ttl: epoch(ttlSec) } }));
+  }
+  async getCallBody(id: string) {
+    const it = await this.get(`BODY#${id}`);
+    return it ? (JSON.parse(String(it.data)) as CallBody) : null;
+  }
+
   async getSettings() {
     const it = await this.get("SETTINGS", "v1");
     return it ? (JSON.parse(String(it.data)) as Settings) : null;
@@ -224,7 +234,7 @@ export class DynamoStores implements Stores {
   }
 
   private toCall(i: Record<string, unknown>): CallEvent {
-    return { at: String(i.at), tool: String(i.tool), client: String(i.client), outcome: i.outcome as Outcome, sats: Number(i.sats), latencyMs: Number(i.latencyMs), userAgent: String(i.userAgent) };
+    return { ...(i.id ? { id: String(i.id) } : {}), at: String(i.at), tool: String(i.tool), client: String(i.client), outcome: i.outcome as Outcome, sats: Number(i.sats), latencyMs: Number(i.latencyMs), userAgent: String(i.userAgent) };
   }
   async listCalls(day: string, limit: number) {
     return (await this.queryAll({ KeyConditionExpression: "pk = :p", ExpressionAttributeValues: { ":p": `CALLS#${day}` }, ScanIndexForward: false, Limit: limit }, limit)).map((i) => this.toCall(i));

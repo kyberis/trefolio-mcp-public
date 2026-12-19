@@ -6,6 +6,8 @@ export type Outcome =
   | "blocked" | "rate_limited" | "invalid" | "disabled" | "payments_unavailable" | "payment_invalid" | "not_covered";
 
 export interface CallEvent {
+  /** Only set when CAPTURE_BODIES is on (local dev); links to the captured body. */
+  id?: string;
   at: string;
   tool: string;
   client: string;
@@ -47,6 +49,9 @@ export interface DayStats {
   byTool: Record<string, { calls: number; paidCalls: number; sats: number }>;
 }
 
+/** Captured request/response of one call. Local debugging only (never in prod). */
+export interface CallBody { request: unknown; response: unknown }
+
 export type CreditsState = { status: "pending" | "active"; balance: number; activatedNow: boolean; paymentHash: string };
 
 export interface Stores {
@@ -61,6 +66,8 @@ export interface Stores {
   incrCounter(key: string, ttlSec: number): Promise<number>;
   recordCall(e: CallEvent): Promise<void>;
   recordPayment(e: PaymentEvent): Promise<void>;
+  recordCallBody(id: string, body: CallBody, ttlSec: number): Promise<void>;
+  getCallBody(id: string): Promise<CallBody | null>;
   getSettings(): Promise<Settings | null>;
   putSettings(s: Settings): Promise<void>;
   listClients(): Promise<ClientRecord[]>;

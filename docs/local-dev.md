@@ -23,6 +23,12 @@ npm run e2e            # 19 chequeos: discovery, L402 por MCP y REST con pagos r
 - MCP: https://mcp.trefolio.localhost/mcp · https://mcp.trefolio.localhost/llms.txt
 - El certificado es de la CA interna de Caddy: el navegador avisa la primera vez. Para confiar: `docker compose -f docker/compose.yml cp caddy:/data/caddy/pki/authorities/local/root.crt .` y agregarlo al llavero.
 
+## Ver el pedido y la respuesta de cada llamada
+
+En local `CAPTURE_BODIES=true` (en `docker/.env.local.example`) guarda el pedido y la respuesta completos de cada llamada durante 24 h. En el backend: **Llamadas** → columna **Detalle** → **ver**. El `l402` y el `credits_token` se muestran enmascarados.
+
+En producción nunca se guarda: el servidor no arranca si `CAPTURE_BODIES=true` se combina con `SECRETS_SOURCE=ssm`. Para apagarlo en local, poné `CAPTURE_BODIES=false` en `docker/.env.local` y recreá orchestrator y backend.
+
 ## Pagar a mano (como un agente)
 
 ```bash

@@ -1,4 +1,4 @@
-import type { CallEvent, ClientRecord, CreditsState, DayStats, PaymentEvent, Stores } from "./types.ts";
+import type { CallBody, CallEvent, ClientRecord, CreditsState, DayStats, PaymentEvent, Stores } from "./types.ts";
 import { newCreditsToken, PAID_OUTCOMES } from "./types.ts";
 import type { Settings } from "../settings.ts";
 
@@ -14,6 +14,8 @@ export class MemoryStores implements Stores {
   calls: CallEvent[] = [];
   payments: PaymentEvent[] = [];
   days = new Map<string, DayStats>();
+  bodies = new Map<string, CallBody>();
+  bodyTtl = new Map<string, number>();
 
   async claimPreimage(h: string) {
     if (this.preimages.has(h)) return false;
@@ -83,6 +85,8 @@ export class MemoryStores implements Stores {
     this.days.set(day, d);
   }
   async recordPayment(e: PaymentEvent) { this.payments.push(e); }
+  async recordCallBody(id: string, body: CallBody, ttlSec: number) { this.bodies.set(id, structuredClone(body)); this.bodyTtl.set(id, ttlSec); }
+  async getCallBody(id: string) { return this.bodies.get(id) ?? null; }
   async getSettings() { return this.settings ? structuredClone(this.settings) : null; }
   async putSettings(s: Settings) { this.settings = structuredClone(s); }
   async listClients() { return [...this.clients.values()].sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)); }

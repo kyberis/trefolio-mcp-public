@@ -37,7 +37,7 @@ export function createOrchestrator(deps: AppDeps) {
       }
     }
     const auth = parseAuthorization(c.req.header("authorization") ?? null);
-    const out = await executeCall({ tool: c.req.param("tool"), args, l402: auth.l402, creditsToken: auth.creditsToken, headers: c.req.raw.headers }, deps);
+    const out = await executeCall({ tool: c.req.param("tool"), args, l402: auth.l402, creditsToken: auth.creditsToken, headers: c.req.raw.headers, transport: "rest" }, deps);
     return c.json(out.body, out.status as 200, out.headers);
   });
 

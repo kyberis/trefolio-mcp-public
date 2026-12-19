@@ -2,9 +2,11 @@
 	local_certs
 }
 
-# Like CloudFront: the viewer IP is appended as the last X-Forwarded-For hop.
+# Like CloudFront + our viewer-request function: overwrite the viewer IP header and add the origin secret.
 (cloudfront) {
 	header_up X-Forwarded-For "{http.request.header.X-Forwarded-For}, {remote_host}"
+	header_up X-Trefolio-Viewer-Ip {remote_host}
+	header_up X-Origin-Verify {$ORIGIN_VERIFY}
 }
 
 mcp.trefolio.localhost {

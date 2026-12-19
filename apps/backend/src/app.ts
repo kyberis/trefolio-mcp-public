@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import type { DomainManifest } from "@trefolio/domain-sdk";
-import type { Config, Settings, SettingsCache, Stores, DayStats } from "@trefolio/platform";
+import { originAllowed, viewerIp, type Config, type Settings, type SettingsCache, type Stores, type DayStats } from "@trefolio/platform";
 import { clearSession, issueSession, passwordMatches, validSession } from "./auth.ts";
 import { html, layout, num } from "./views.ts";
 
@@ -13,7 +13,6 @@ export interface BackendDeps {
   now: () => Date;
 }
 
-const lastIp = (h: string | undefined) => (h ?? "unknown").split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "unknown";
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 const minusDays = (d: Date, n: number) => dayOf(new Date(d.getTime() - n * 86400000));
 
@@ -32,6 +31,10 @@ export function createBackend(deps: BackendDeps) {
   const ipHash = (ip: string) => createHash("sha256").update(`${deps.config.ipHashSalt}|${ip}`).digest("hex").slice(0, 12);
 
   app.get("/healthz", (c) => c.json({ ok: true }));
+  app.use("*", async (c, next) => {
+    if (!originAllowed(deps.config.originVerify, c.req.header("x-origin-verify"))) return c.text("Forbidden", 403);
+    await next();
+  });
 
   // CSRF: every POST must come from our own origin (SameSite=Strict cookie is the second layer).
   app.use("*", async (c, next) => {
@@ -41,7 +44,7 @@ export function createBackend(deps: BackendDeps) {
 
   app.get("/login", (c) => c.html(layout("Entrar", loginForm(), false)));
   app.post("/login", async (c) => {
-    const ip = lastIp(c.req.header("x-forwarded-for"));
+    const ip = viewerIp(c.req.raw.headers);
     const n = await deps.stores.incrCounter(`login:${ipHash(ip)}:${deps.now().toISOString().slice(0, 16)}`, 120);
     if (n > 5) return c.html(layout("Entrar", loginForm("Demasiados intentos; espera un minuto."), false), 429);
     const form = await c.req.parseBody();

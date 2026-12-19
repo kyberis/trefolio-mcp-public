@@ -25,6 +25,22 @@ describe("loadConfig", () => {
     await expect(loadConfig({ ...env, CAPTURE_BODIES: "true", SECRETS_SOURCE: "ssm" }, ssm)).rejects.toThrow(/CAPTURE_BODIES/);
   });
 
+  it("prod (ssm) requires ORIGIN_VERIFY, phoenixd with a Cloudflare Access token, and refuses the fake node", async () => {
+    const all = async (names: string[]) => Object.fromEntries(names.map((n) => [n, `ssm-${n}`]));
+    const prod = { ...env, SECRETS_SOURCE: "ssm", LIGHTNING_BACKEND: "phoenixd" };
+    const c = await loadConfig(prod, all);
+    expect(c.originVerify).toBe("ssm-ORIGIN_VERIFY");
+    expect(c.lightning).toMatchObject({ backend: "phoenixd", url: "ssm-PHOENIXD_URL", phoenixdPassword: "ssm-PHOENIXD_PASSWORD", cfAccess: { clientId: "ssm-CF_ACCESS_CLIENT_ID", clientSecret: "ssm-CF_ACCESS_CLIENT_SECRET" } });
+    const without = (drop: string) => async (names: string[]) => Object.fromEntries(names.filter((n) => n !== drop).map((n) => [n, `ssm-${n}`]));
+    await expect(loadConfig(prod, without("ORIGIN_VERIFY"))).rejects.toThrow(/ORIGIN_VERIFY/);
+    await expect(loadConfig(prod, without("CF_ACCESS_CLIENT_SECRET"))).rejects.toThrow(/CF_ACCESS_CLIENT_SECRET/);
+    await expect(loadConfig({ ...prod, LIGHTNING_BACKEND: "fake" }, all)).rejects.toThrow(/fake/);
+  });
+  it("local: ORIGIN_VERIFY from env is optional", async () => {
+    expect((await loadConfig(env)).originVerify).toBeUndefined();
+    expect((await loadConfig({ ...env, ORIGIN_VERIFY: "abc" })).originVerify).toBe("abc");
+  });
+
   it("reads secrets from SSM when SECRETS_SOURCE=ssm", async () => {
     const { L402_ROOT_KEY: _a, ADMIN_PASSWORD: _b, SESSION_SECRET: _c, IP_HASH_SALT: _d, ...rest } = env;
     const ssm = async (names: string[]) => Object.fromEntries(names.map((n) => [n, `ssm-${n}`]));

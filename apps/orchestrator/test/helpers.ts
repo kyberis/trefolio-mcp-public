@@ -14,7 +14,7 @@ export const config = {
   backendBaseUrl: "https://backend.trefolio.localhost",
 };
 
-export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<Settings>; now?: () => Date } = {}) {
+export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<Settings>; now?: () => Date; toolTimeoutMs?: number } = {}) {
   const stores = new MemoryStores();
   const lightning = new FakeLightningNode();
   const domains = opts.domains ?? registryDomains;
@@ -22,7 +22,7 @@ export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<S
   let clock = opts.now ?? (() => new Date("2026-12-19T10:00:00Z"));
   const settings = new SettingsCache(stores, domains, { ttlMs: 0 });
   const ecb = createEcbClient({ fetch: fixtureFetch().fetch, cache: new MemoryCache() });
-  const app = createOrchestrator({ domains, stores, lightning, settings, config, services: { ecb }, now: () => clock() });
+  const app = createOrchestrator({ domains, stores, lightning, settings, config, services: { ecb }, now: () => clock(), toolTimeoutMs: opts.toolTimeoutMs });
   return { app, stores, lightning, setNow: (f: () => Date) => { clock = f; } };
 }
 

@@ -65,8 +65,8 @@ describe("L402 over REST", () => {
     const { macaroon } = parseChallenge(first.res);
     const preimage = lightning.pay(hashOf(macaroon));
     expect((await rest(app, "pt_capital_gains", capitalGainsArgs, { authorization: `L402 ${macaroon}:${"00".repeat(32)}` })).body.error).toBe("payment_invalid");
-    t = new Date("2026-12-19T10:10:01Z");
-    expect((await rest(app, "pt_capital_gains", capitalGainsArgs, { authorization: `L402 ${macaroon}:${preimage}` })).body.error).toBe("payment_invalid");
+    t = new Date("2026-12-27T10:10:01Z");
+    expect((await rest(app, "pt_capital_gains", capitalGainsArgs, { authorization: `L402 ${macaroon}:${preimage}` })).body).toMatchObject({ error: "payment_invalid", message: "macaroon expired more than 7 days ago" });
   });
   it("a server error after a valid payment returns the sats as credits and burns the preimage", async () => {
     const tool = domains[0].tools.find((t) => t.name === "pt_capital_gains")!;

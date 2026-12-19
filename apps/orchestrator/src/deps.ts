@@ -9,6 +9,8 @@ export interface AppDeps {
   config: Config;
   services: Record<string, unknown>;
   now: () => Date;
+  /** Deadline for a domain handler; on timeout the caller is refunded. Lambda timeout is 30 s. */
+  toolTimeoutMs?: number;
 }
 
 export type PaidTool = { def: ToolDef<any>; domain: DomainManifest };

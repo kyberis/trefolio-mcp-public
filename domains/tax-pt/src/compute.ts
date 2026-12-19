@@ -35,6 +35,9 @@ export async function computeDisposals(input: GainsInput, ecb: EcbClient, now: D
   const year = String(input.tax_year);
   const inYear = matched.filter((d) => d.sell.date.startsWith(year));
   try {
+    const byCurrency = new Map<string, string[]>();
+    for (const d of inYear) for (const leg of [d.buy, d.sell]) byCurrency.set(leg.currency, [...(byCurrency.get(leg.currency) ?? []), leg.date]);
+    await Promise.all([...byCurrency].map(([cur, dates]) => ecb.prefetch(cur, dates)));
     const out: ConvertedDisposal[] = [];
     for (const d of inYear) {
       const [br, sr] = await Promise.all([ecb.rate(d.buy.currency, d.buy.date), ecb.rate(d.sell.currency, d.sell.date)]);

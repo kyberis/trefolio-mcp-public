@@ -1,0 +1,123 @@
+import { describe, it, expect } from "vitest";
+import { SettingsCache } from "@trefolio/platform";
+import { createBackend } from "../src/app.ts";
+import { domains } from "../../orchestrator/src/registry.ts";
+import { makeApp, rest, capitalGainsArgs, config } from "../../orchestrator/test/helpers.ts";
+
+const ORIGIN = "https://backend.trefolio.localhost";
+
+function setup() {
+  const orch = makeApp();
+  const backend = createBackend({ stores: orch.stores, domains, settings: new SettingsCache(orch.stores, domains, { ttlMs: 0 }), config, now: () => new Date("2026-12-19T10:00:00Z") });
+  return { orch, backend };
+}
+
+async function login(backend: ReturnType<typeof createBackend>, password = "pw") {
+  const res = await backend.request("/login", { method: "POST", headers: { origin: ORIGIN, "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": "10.9.9.9" }, body: `password=${encodeURIComponent(password)}` });
+  const cookie = res.headers.get("set-cookie")?.split(";")[0] ?? "";
+  return { res, cookie };
+}
+const post = (backend: ReturnType<typeof createBackend>, path: string, cookie: string, form: Record<string, string>, origin = ORIGIN) =>
+  backend.request(path, { method: "POST", headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form).toString() });
+
+describe("auth", () => {
+  it("redirects to /login without a session", async () => {
+    const { backend } = setup();
+    const r = await backend.request("/");
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe("/login");
+  });
+  it("rejects a wrong password and accepts the right one with a hardened cookie", async () => {
+    const { backend } = setup();
+    expect((await login(backend, "nope")).res.status).toBe(401);
+    const { res } = await login(backend);
+    expect(res.status).toBe(302);
+    const sc = res.headers.get("set-cookie")!;
+    expect(sc).toMatch(/^tb_session=/);
+    expect(sc).toMatch(/HttpOnly/);
+    expect(sc).toMatch(/Secure/);
+    expect(sc).toMatch(/SameSite=Strict/);
+  });
+  it("rejects a forged session cookie", async () => {
+    const { backend } = setup();
+    const r = await backend.request("/", { headers: { cookie: "tb_session=eyJleHAiOjk5OTk5OTk5OTk5fQ.deadbeef" } });
+    expect(r.status).toBe(302);
+  });
+  it("rejects POSTs without a same-origin Origin header", async () => {
+    const { backend } = setup();
+    const { cookie } = await login(backend);
+    expect((await post(backend, "/settings", cookie, { rateLimitPerMin: "5" }, "https://evil.example")).status).toBe(403);
+  });
+  it("rate limits login attempts", async () => {
+    const { backend } = setup();
+    for (let i = 0; i < 5; i++) await login(backend, "x");
+    expect((await login(backend, "pw")).res.status).toBe(429);
+  });
+});
+
+describe("settings", () => {
+  it("saving settings changes what the orchestrator publishes", async () => {
+    const { orch, backend } = setup();
+    const { cookie } = await login(backend);
+    const page = await backend.request("/settings", { headers: { cookie } });
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain("pt_capital_gains");
+    expect(html).toContain('value="500"');
+    const r = await post(backend, "/settings", cookie, {
+      paymentsEnabled: "on", rateLimitPerMin: "30", invoiceExpirySec: "600", creditsMin: "1000", creditsMax: "50000",
+      "enabled.pt_capital_gains": "on", "price.pt_capital_gains": "450", "trial.pt_capital_gains": "1",
+      "price.pt_crypto_gains": "300", "trial.pt_crypto_gains": "0",
+    });
+    expect(r.status).toBe(302);
+    const pricing = await (await orch.app.request("/pricing.json")).json() as any;
+    expect(pricing.tools.map((t: any) => [t.name, t.price_sats])).toEqual([["pt_capital_gains", 450]]);
+    expect((await orch.stores.getSettings())!.rateLimitPerMin).toBe(30);
+  });
+  it("rejects invalid numbers without saving", async () => {
+    const { orch, backend } = setup();
+    const { cookie } = await login(backend);
+    const r = await post(backend, "/settings", cookie, { rateLimitPerMin: "-1", invoiceExpirySec: "600", creditsMin: "1000", creditsMax: "10" });
+    expect(r.status).toBe(400);
+    expect(await orch.stores.getSettings()).toBeNull();
+  });
+});
+
+describe("usage", () => {
+  it("shows who uses the service and lets the operator block a client", async () => {
+    const { orch, backend } = setup();
+    await rest(orch.app, "pt_capital_gains", capitalGainsArgs, { "user-agent": "claude-agent/2" });
+    const { cookie } = await login(backend);
+    const list = await (await backend.request("/clients", { headers: { cookie } })).text();
+    const [client] = await orch.stores.listClients();
+    expect(list).toContain(client.id);
+    expect(list).toContain("claude-agent/2");
+    const detail = await (await backend.request(`/clients/${encodeURIComponent(client.id)}`, { headers: { cookie } })).text();
+    expect(detail).toContain("challenge");
+    expect((await post(backend, `/clients/${encodeURIComponent(client.id)}`, cookie, { label: "test agent", blocked: "on" })).status).toBe(302);
+    const r = await rest(orch.app, "pt_capital_gains", capitalGainsArgs);
+    expect(r.res.status).toBe(403);
+  });
+  it("dashboard summarises calls, clients and sats", async () => {
+    const { orch, backend } = setup();
+    await rest(orch.app, "pt_capital_gains", capitalGainsArgs);
+    const { cookie } = await login(backend);
+    const html = await (await backend.request("/", { headers: { cookie } })).text();
+    expect(html).toMatch(/Llamadas/);
+    expect(html).toContain("2026-12-19");
+  });
+  it("exports payments as CSV for accounting", async () => {
+    const { orch, backend } = setup();
+    await orch.stores.recordPayment({ at: "2026-12-19T09:00:00.000Z", paymentHash: "ph", tool: "pt_capital_gains", sats: 500, method: "l402", client: "ip:x" });
+    const { cookie } = await login(backend);
+    const r = await backend.request("/payments.csv?month=2026-12", { headers: { cookie } });
+    expect(r.headers.get("content-type")).toContain("text/csv");
+    expect((await r.text()).split("\n").slice(0, 2)).toEqual(["at,payment_hash,tool,sats,method", "2026-12-19T09:00:00.000Z,ph,pt_capital_gains,500,l402"]);
+  });
+  it("calls and payments pages render", async () => {
+    const { backend } = setup();
+    const { cookie } = await login(backend);
+    expect((await backend.request("/calls?day=2026-12-19", { headers: { cookie } })).status).toBe(200);
+    expect((await backend.request("/payments?month=2026-12", { headers: { cookie } })).status).toBe(200);
+  });
+});

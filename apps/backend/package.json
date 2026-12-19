@@ -1,0 +1,7 @@
+{
+  "name": "@trefolio/backend",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@trefolio/platform": "*", "@trefolio/domain-sdk": "*", "@trefolio/orchestrator": "*" }
+}

@@ -1,0 +1,247 @@
+import { randomUUID } from "node:crypto";
+import type { Outcome } from "@trefolio/platform";
+import type { AppDeps } from "../deps.ts";
+import { toolIndex } from "../deps.ts";
+import { clientIp, ipClientId, tokenClientId } from "../ids.ts";
+import { activate, systemTools, withTimeout, type SystemToolName } from "../system-tools.ts";
+import { canonicalArgsHash, mintMacaroon, preimageMatches, verifyMacaroon } from "./macaroon.ts";
+
+export interface CallInput {
+  tool: string;
+  args: Record<string, unknown>;
+  /** From the MCP `l402` argument or `Authorization: L402 <macaroon>:<preimage>`. */
+  l402?: string;
+  /** From the MCP `credits_token` argument or `Authorization: Bearer <token>`. */
+  creditsToken?: string;
+  headers: Headers;
+  transport?: "rest" | "mcp";
+}
+
+export interface CallOutput {
+  status: number;
+  body: Record<string, unknown>;
+  headers?: Record<string, string>;
+}
+
+type Charge = { kind: "free" } | { kind: "trial"; remaining: number } | { kind: "l402"; paymentHash: string } | { kind: "credits"; token: string };
+
+const HOW_TO_PAY = "Pay the invoice, then call again with l402 = macaroon:preimage";
+const CLIENT_ERRORS = new Set(["invalid_input", "insufficient_lots", "not_covered"]);
+const TOKEN_RE = /^tfc_[0-9a-f]{64}$/;
+/** A paid but expired macaroon is refunded as credits for 7 days; preimages are remembered longer than that. */
+const LATE_REFUND_WINDOW_SEC = 7 * 86400;
+const PREIMAGE_TTL_SEC = 30 * 86400;
+const DEFAULT_TOOL_TIMEOUT_MS = 25000;
+const TIMED_OUT = Symbol("timed_out");
+const CAPTURE_TTL_SEC = 86400;
+
+/** Local debugging snapshot (CAPTURE_BODIES). Payment secrets are masked. */
+function captured(input: CallInput, userAgent: string, out: CallOutput) {
+  const pre = input.l402?.split(":")[1];
+  return {
+    request: {
+      transport: input.transport ?? "rest",
+      tool: input.tool,
+      args: input.args,
+      ...(input.l402 ? { l402: `…:${(pre ?? "").slice(0, 6)}…` } : {}),
+      ...(input.creditsToken ? { credits_token: `${input.creditsToken.slice(0, 8)}…` } : {}),
+      user_agent: userAgent,
+    },
+    response: { status: out.status, body: out.body },
+  };
+}
+
+async function safe<T, F>(fn: () => Promise<T>, fallback: F): Promise<T | F> {
+  try {
+    return await fn();
+  } catch (e) {
+    console.error(JSON.stringify({ level: "error", where: "store", message: (e as Error).message }));
+    return fallback;
+  }
+}
+
+function logLost(paymentHash: string, sats: number) {
+  console.error(JSON.stringify({ level: "error", alert: "refund_not_recorded", paymentHash, sats }));
+}
+
+function runWithDeadline<T>(fn: () => Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => resolve(TIMED_OUT), ms);
+    fn().then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
+
+export function parseAuthorization(h: string | null): { l402?: string; creditsToken?: string } {
+  if (!h) return {};
+  const m = /^(L402|LSAT)\s+(.+)$/i.exec(h.trim());
+  if (m) return { l402: m[2].trim() };
+  const b = /^Bearer\s+(.+)$/i.exec(h.trim());
+  return b ? { creditsToken: b[1].trim() } : {};
+}
+
+function err(status: number, error: string, message: string, extra: Record<string, unknown> = {}): CallOutput {
+  return { status, body: { error, message, ...extra } };
+}
+
+/**
+ * Single entry for every tool call (REST and MCP):
+ * rate limit → blocked → validate → pay (L402 / credits / trial) or challenge → run → refund on failure → record.
+ */
+export async function executeCall(input: CallInput, deps: AppDeps): Promise<CallOutput> {
+  const started = Date.now();
+  const now = deps.now();
+  const settings = await deps.settings.get();
+  const ip = clientIp(input.headers);
+  const ipClient = ipClientId(deps.config.ipHashSalt, ip);
+  // Only a real, existing credits token gets its own identity; anything else is the IP client.
+  const knownToken = !!input.creditsToken && TOKEN_RE.test(input.creditsToken) && (await safe(() => deps.stores.balance(input.creditsToken!), null)) !== null;
+  const client = knownToken ? tokenClientId(input.creditsToken!) : ipClient;
+  const userAgent = (input.headers.get("user-agent") ?? "").slice(0, 200);
+  let outcome: Outcome = "error";
+  let sats = 0;
+
+  // Telemetry is best-effort: a DynamoDB hiccup must never cost an agent a paid result.
+  const finish = async (out: CallOutput): Promise<CallOutput> => {
+    const id = deps.config.captureBodies ? randomUUID() : undefined;
+    await safe(() => deps.stores.recordCall({ ...(id ? { id } : {}), at: now.toISOString(), tool: input.tool, client, outcome, sats, latencyMs: Date.now() - started, userAgent }), undefined);
+    if (id) await safe(() => deps.stores.recordCallBody(id, captured(input, userAgent, out), CAPTURE_TTL_SEC), undefined);
+    return out;
+  };
+
+  const paid = toolIndex(deps.domains).get(input.tool);
+  const system = (systemTools as Record<string, (typeof systemTools)[SystemToolName]>)[input.tool];
+  if (!paid && !system) return err(404, "unknown_tool", `No tool named ${input.tool}. Call get_pricing for the list.`);
+  if (paid && !settings.tools[input.tool]?.enabled) {
+    outcome = "disabled";
+    return finish(err(404, "tool_disabled", `${input.tool} is currently disabled. Call get_pricing for available tools.`));
+  }
+
+  const minute = now.toISOString().slice(0, 16);
+  // Rate limit and blocking always key on the IP client too, so fresh tokens cannot dodge them.
+  if ((await deps.stores.incrCounter(`rl:${ipClient}:${minute}`, 120)) > settings.rateLimitPerMin) {
+    outcome = "rate_limited";
+    return finish(err(429, "rate_limited", `Rate limit is ${settings.rateLimitPerMin} calls per minute.`, { retry_after_s: 60 - now.getUTCSeconds() }));
+  }
+  const blocked = await Promise.all([...new Set([ipClient, client])].map((id) => deps.stores.getClient(id)));
+  if (blocked.some((c) => c?.blocked)) {
+    outcome = "blocked";
+    return finish(err(403, "client_blocked", "This client has been blocked by the operator."));
+  }
+
+  if (system) {
+    const parsed = system.input.safeParse(input.args);
+    if (!parsed.success) {
+      outcome = "invalid";
+      return finish(err(400, "invalid_input", parsed.error.message));
+    }
+    const r = await system.run(parsed.data as never, deps);
+    outcome = r.status < 400 ? "free" : "error";
+    return finish(r);
+  }
+
+  const { def } = paid!;
+  const parsed = def.input.safeParse(input.args);
+  if (!parsed.success) {
+    outcome = "invalid";
+    return finish(err(400, "invalid_input", parsed.error.message, { hint: "Check the tool's inputSchema; you were not charged." }));
+  }
+  const price = settings.tools[input.tool].priceSats;
+  let charge: Charge = { kind: "free" };
+
+  if (settings.paymentsEnabled && price > 0) {
+    if (input.l402) {
+      const [mac, preimage] = input.l402.split(":");
+      const cav = mac ? verifyMacaroon(deps.config.l402RootKey, mac) : null;
+      const argsHash = canonicalArgsHash(parsed.data);
+      const reason =
+        !cav ? "macaroon signature is invalid"
+        : cav.tool !== input.tool ? "macaroon was issued for another tool"
+        : cav.argsHash !== argsHash ? "macaroon was issued for different arguments"
+        : !preimageMatches(preimage ?? "", cav.paymentHash) ? "preimage does not match the invoice"
+        : cav.expiresAt + LATE_REFUND_WINDOW_SEC <= Math.floor(now.getTime() / 1000) ? "macaroon expired more than 7 days ago"
+        : null;
+      if (reason || !(await deps.stores.claimPreimage(cav!.paymentHash, PREIMAGE_TTL_SEC))) {
+        outcome = "payment_invalid";
+        return finish(err(402, "payment_invalid", reason ?? "preimage already used", { hint: "Call again without l402 to get a fresh invoice." }));
+      }
+      await safe(() => deps.stores.recordPayment({ at: now.toISOString(), paymentHash: cav!.paymentHash, tool: input.tool, sats: price, method: "l402", client }), undefined);
+      if (cav!.expiresAt <= Math.floor(now.getTime() / 1000)) {
+        // The invoice was paid but redeemed too late: keep the sats as credits instead of losing them.
+        outcome = "payment_invalid";
+        const token = await safe(() => deps.stores.newRefundToken(price), null);
+        if (!token) logLost(cav!.paymentHash, price);
+        return finish(err(402, "payment_expired", "The 10-minute macaroon expired before redemption.", token ? { refund_credits_token: token, refund_note: "Your payment was kept as prepaid credits; pass it as credits_token." } : {}));
+      }
+      charge = { kind: "l402", paymentHash: cav!.paymentHash };
+    } else if (input.creditsToken) {
+      let ok = await deps.stores.debit(input.creditsToken, price);
+      if (!ok) {
+        const st = await activate(input.creditsToken, deps);
+        if (st?.activatedNow) ok = await deps.stores.debit(input.creditsToken, price);
+        if (!ok) {
+          outcome = "payment_invalid";
+          return finish(err(402, "insufficient_credits", st ? "Not enough prepaid credits for this call." : "Unknown credits token.", { balance_sats: st?.balance ?? 0, price_sats: price, hint: "Top up with buy_credits or pay per call with L402." }));
+        }
+      }
+      charge = { kind: "credits", token: input.creditsToken };
+    } else {
+      const trial = settings.tools[input.tool].trialPerIpPerDay;
+      const used = trial > 0 ? await deps.stores.incrCounter(`trial:${input.tool}:${ipClient}:${now.toISOString().slice(0, 10)}`, 2 * 86400) : Infinity;
+      if (used <= trial) {
+        charge = { kind: "trial", remaining: trial - used };
+      } else {
+        let inv;
+        try {
+          inv = await withTimeout(deps.lightning.createInvoice(price, `trefolio ${input.tool}`, settings.invoiceExpirySec), 3000);
+        } catch {
+          outcome = "payments_unavailable";
+          return finish(err(503, "payments_unavailable", "The Lightning node is unreachable, so paid tools cannot be charged right now. You were not charged.", { hint: "Retry later; free tools keep working." }));
+        }
+        const macaroon = mintMacaroon(deps.config.l402RootKey, {
+          paymentHash: inv.paymentHash, tool: input.tool, argsHash: canonicalArgsHash(parsed.data),
+          expiresAt: Math.floor(now.getTime() / 1000) + settings.invoiceExpirySec,
+        });
+        outcome = "challenge";
+        return finish({
+          status: 402,
+          headers: { "WWW-Authenticate": `L402 macaroon="${macaroon}", invoice="${inv.bolt11}"` },
+          body: { error: "payment_required", price_sats: price, invoice: inv.bolt11, macaroon, expires_in: settings.invoiceExpirySec, how_to_pay: HOW_TO_PAY, alternative: "Or pass a prepaid credits_token (see buy_credits)." },
+        });
+      }
+    }
+  }
+
+  const refund = async (): Promise<Record<string, unknown>> => {
+    try {
+      if (charge.kind === "l402") return { refund_credits_token: await deps.stores.newRefundToken(price), refund_note: "Your payment was kept as prepaid credits; pass refund_credits_token as credits_token." };
+      if (charge.kind === "credits") { await deps.stores.credit(charge.token, price); return { refund_note: "Credits were not debited." }; }
+    } catch {
+      if (charge.kind === "l402") logLost(charge.paymentHash, price);
+      return { refund_note: "Refund could not be recorded automatically; contact the operator with your payment hash." };
+    }
+    return {};
+  };
+
+  try {
+    const r = await runWithDeadline(() => def.handler(parsed.data, { now: deps.now, services: deps.services }), deps.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS);
+    if (r === TIMED_OUT) {
+      outcome = "error";
+      return finish(err(503, "upstream_unavailable", "The tool did not finish in time; you were not charged.", { hint: "Retry later or send fewer trades.", ...(await refund()) }));
+    }
+    if (!r.ok) {
+      outcome = r.error === "not_covered" ? "not_covered" : CLIENT_ERRORS.has(r.error) ? "invalid" : "error";
+      const status = r.error === "not_covered" ? 404 : CLIENT_ERRORS.has(r.error) ? 400 : 503;
+      return finish(err(status, r.error, r.message, { ...(r.hint ? { hint: r.hint } : {}), ...(await refund()) }));
+    }
+    outcome = charge.kind === "l402" ? "paid" : charge.kind === "credits" ? "credits" : charge.kind === "trial" ? "trial" : "free";
+    sats = charge.kind === "l402" || charge.kind === "credits" ? price : 0;
+    const extra: Record<string, unknown> = {};
+    if (charge.kind === "trial") extra.trial_remaining_today = charge.remaining;
+    if (charge.kind === "credits") extra.credits_remaining = await safe(() => deps.stores.balance(charge.token), undefined);
+    return finish({ status: 200, body: { ...(r.data as Record<string, unknown>), ...extra } });
+  } catch (e) {
+    console.error(JSON.stringify({ level: "error", tool: input.tool, message: (e as Error).message }));
+    outcome = "error";
+    return finish(err(500, "internal_error", "The tool failed on our side.", await refund()));
+  }
+}

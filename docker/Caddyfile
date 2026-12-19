@@ -1,0 +1,20 @@
+{
+	local_certs
+}
+
+# Like CloudFront: the viewer IP is appended as the last X-Forwarded-For hop.
+(cloudfront) {
+	header_up X-Forwarded-For "{http.request.header.X-Forwarded-For}, {remote_host}"
+}
+
+mcp.trefolio.localhost {
+	reverse_proxy orchestrator:3000 {
+		import cloudfront
+	}
+}
+
+backend.trefolio.localhost {
+	reverse_proxy backend:3000 {
+		import cloudfront
+	}
+}

@@ -3,7 +3,7 @@ import type { Cache } from "./cache.ts";
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
 export class EcbError extends Error {
-  constructor(public currency: string, public date: string, message: string) {
+  constructor(public currency: string, public date: string, message: string, public kind: "no_rate" | "unavailable" = "no_rate") {
     super(message);
   }
 }
@@ -37,10 +37,10 @@ export function createEcbClient(opts: { fetch: Fetcher; cache: Cache }): EcbClie
       try {
         res = await opts.fetch(url);
       } catch (e) {
-        throw new EcbError(cur, date, `ECB unreachable: ${(e as Error).message}`);
+        throw new EcbError(cur, date, `ECB unreachable: ${(e as Error).message}`, "unavailable");
       }
       if (res.status === 404) throw new EcbError(cur, date, `No ECB reference rate for ${cur} on or before ${date}`);
-      if (!res.ok) throw new EcbError(cur, date, `ECB returned HTTP ${res.status}`);
+      if (!res.ok) throw new EcbError(cur, date, `ECB returned HTTP ${res.status}`, "unavailable");
       const rows = (await res.text()).trim().split("\n").slice(1);
       let best: { rate: number; rate_date: string } | undefined;
       for (const row of rows) {

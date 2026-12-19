@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.superpowers/
+coverage/
+docker/.env.local
+*.log
+.DS_Store

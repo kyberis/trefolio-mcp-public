@@ -1,0 +1,37 @@
+{
+  "name": "trefolio-mcp",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "domains/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "node scripts/build.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "docker:up": "npm run build && docker compose -f docker/compose.yml up -d --build",
+    "docker:down": "docker compose -f docker/compose.yml down"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1194.0",
+    "@aws-sdk/client-ssm": "^3.1194.0",
+    "@aws-sdk/lib-dynamodb": "^3.1194.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "hono": "^4.13.27",
+    "undici": "^7.30.5",
+    "zod": "^4.6.7"
+  }
+}

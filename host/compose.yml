@@ -1,0 +1,26 @@
+# Production Lightning node on the operator's machine: phoenixd + Cloudflare Tunnel.
+# No ports are published: the only way in is the tunnel (ln.trefolio.com), protected by Cloudflare Access.
+# Guide: docs/phoenixd-setup.md
+name: trefolio-ln
+
+services:
+  phoenixd:
+    image: acinq/phoenixd:latest
+    restart: unless-stopped
+    # Image entrypoint already adds --agree-to-terms-of-service --http-bind-ip 0.0.0.0 (port 9740).
+    volumes:
+      # Seed (seed.dat), passwords (phoenix.conf) and channel database. BACK UP seed.dat OFFLINE.
+      - ${PHOENIX_DATADIR:-~/.phoenix}:/phoenix/.phoenix
+    networks: [ln]
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in host/.env}
+    depends_on: [phoenixd]
+    networks: [ln]
+
+networks:
+  ln: {}

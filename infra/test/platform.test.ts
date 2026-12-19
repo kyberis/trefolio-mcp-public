@@ -1,0 +1,140 @@
+import { describe, it, expect, beforeAll } from "vitest";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { App } from "aws-cdk-lib";
+import { Template } from "aws-cdk-lib/assertions";
+import { buildApp } from "../lib/app.ts";
+
+const ENV = { account: "123456789012", region: "eu-west-1" };
+
+function fakeDist() {
+  const d = mkdtempSync(join(tmpdir(), "tmcp-dist-"));
+  for (const app of ["orchestrator", "backend"]) {
+    mkdirSync(join(d, app));
+    writeFileSync(join(d, app, "index.mjs"), "export const handler = async () => ({ statusCode: 200 });");
+  }
+  return d;
+}
+
+let t: Template;
+let certs: Template;
+beforeAll(() => {
+  const app = new App();
+  const s = buildApp(app, { account: ENV.account, region: ENV.region, domain: "trefolio.com", ssmPrefix: "/trefolio-mcp/prod/", alertEmail: "ops@example.com", distDir: fakeDist() });
+  t = Template.fromStack(s.platform);
+  certs = Template.fromStack(s.certs);
+});
+
+const resources = (tpl: Template) => Object.entries(tpl.toJSON().Resources as Record<string, { Type: string; Properties?: any }>);
+const ours = () => resources(t).filter(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.Handler === "index.handler" && r.Properties?.Runtime === "nodejs22.x");
+
+describe("free-tier guardrails", () => {
+  it("DynamoDB is provisioned 20/20 with TTL, retained and deletion-protected", () => {
+    t.resourceCountIs("AWS::DynamoDB::Table", 1);
+    t.hasResource("AWS::DynamoDB::Table", {
+      DeletionPolicy: "Retain",
+      Properties: {
+        TableName: "trefolio-mcp",
+        KeySchema: [{ AttributeName: "pk", KeyType: "HASH" }, { AttributeName: "sk", KeyType: "RANGE" }],
+        ProvisionedThroughput: { ReadCapacityUnits: 20, WriteCapacityUnits: 20 },
+        TimeToLiveSpecification: { AttributeName: "ttl", Enabled: true },
+        DeletionProtectionEnabled: true,
+      },
+    });
+    for (const [, r] of resources(t).filter(([, r]) => r.Type === "AWS::DynamoDB::Table")) {
+      expect(r.Properties.BillingMode).not.toBe("PAY_PER_REQUEST");
+      expect(r.Properties.PointInTimeRecoverySpecification?.PointInTimeRecoveryEnabled ?? false).toBe(false);
+    }
+  });
+  it("has no paid-by-the-hour or forbidden resources", () => {
+    const forbidden = /^AWS::(EC2::NatGateway|SecretsManager::Secret|ApiGateway::|ApiGatewayV2::|EC2::VPC$|ElasticLoadBalancingV2::)/;
+    for (const tpl of [t, certs]) for (const [id, r] of resources(tpl)) expect(r.Type, id).not.toMatch(forbidden);
+  });
+  it("every declared log group keeps 7 days", () => {
+    const groups = resources(t).filter(([, r]) => r.Type === "AWS::Logs::LogGroup");
+    expect(groups.length).toBeGreaterThanOrEqual(2);
+    for (const [, r] of groups) expect(r.Properties.RetentionInDays).toBe(7);
+  });
+  it("monthly budget alerts at 1 and 5 USD to the alert email", () => {
+    const b = resources(t).find(([, r]) => r.Type === "AWS::Budgets::Budget")![1].Properties;
+    expect(b.Budget.BudgetType).toBe("COST");
+    const thresholds = b.NotificationsWithSubscribers.map((n: any) => n.Notification.Threshold).sort();
+    expect(thresholds).toEqual([1, 5]);
+    for (const n of b.NotificationsWithSubscribers) {
+      expect(n.Notification.ThresholdType).toBe("ABSOLUTE_VALUE");
+      expect(n.Subscribers).toEqual([{ SubscriptionType: "EMAIL", Address: "ops@example.com" }]);
+    }
+  });
+});
+
+describe("lambdas", () => {
+  it("two arm64 Node 22 functions, 512 MB, 30 s, prod config from SSM, no capture", () => {
+    expect(ours().length).toBe(2);
+    for (const [, r] of ours()) {
+      const p = r.Properties;
+      expect(p.Architectures).toEqual(["arm64"]);
+      expect(p.MemorySize).toBe(512);
+      expect(p.Timeout).toBe(30);
+      const env = p.Environment.Variables;
+      expect(env).toMatchObject({ SECRETS_SOURCE: "ssm", SSM_PREFIX: "/trefolio-mcp/prod/", LIGHTNING_BACKEND: "phoenixd", PUBLIC_BASE_URL: "https://mcp.trefolio.com", BACKEND_BASE_URL: "https://backend.trefolio.com" });
+      expect(Object.keys(env)).not.toContain("CAPTURE_BODIES");
+      expect(Object.keys(env)).not.toContain("ORIGIN_VERIFY");
+      expect(p.LoggingConfig?.LogGroup).toBeDefined();
+    }
+  });
+  it("function URLs are public (origin secret checked in code) and BUFFERED", () => {
+    const urls = resources(t).filter(([, r]) => r.Type === "AWS::Lambda::Url");
+    expect(urls.length).toBe(2);
+    for (const [, r] of urls) {
+      expect(r.Properties.AuthType).toBe("NONE");
+      expect(r.Properties.InvokeMode).toBe("BUFFERED");
+    }
+  });
+  it("may only read SSM under the prefix", () => {
+    const json = JSON.stringify(resources(t).filter(([, r]) => r.Type === "AWS::IAM::Policy"));
+    expect(json).toContain("ssm:GetParameters");
+    expect(json).toContain("parameter/trefolio-mcp/prod/*");
+    expect(json).not.toMatch(/"Action":"ssm:\*"|"Resource":"\*"[^}]*ssm/);
+  });
+});
+
+describe("cloudfront", () => {
+  it("two distributions with our domains, the origin secret header and the viewer-IP function", () => {
+    const dists = resources(t).filter(([, r]) => r.Type === "AWS::CloudFront::Distribution");
+    expect(dists.length).toBe(2);
+    const aliases = dists.flatMap(([, r]) => r.Properties.DistributionConfig.Aliases).sort();
+    expect(aliases).toEqual(["backend.trefolio.com", "mcp.trefolio.com"]);
+    for (const [, r] of dists) {
+      const c = r.Properties.DistributionConfig;
+      expect(c.Origins[0].OriginCustomHeaders.map((h: any) => h.HeaderName)).toContain("x-origin-verify");
+      expect(c.DefaultCacheBehavior.FunctionAssociations[0].EventType).toBe("viewer-request");
+      expect(c.DefaultCacheBehavior.AllowedMethods).toContain("POST");
+      expect(c.DefaultCacheBehavior.ViewerProtocolPolicy).toBe("redirect-to-https");
+      expect(c.PriceClass).toBe("PriceClass_100");
+    }
+  });
+  it("the viewer function overwrites x-trefolio-viewer-ip with the real viewer IP", () => {
+    const fn = resources(t).find(([, r]) => r.Type === "AWS::CloudFront::Function")![1].Properties;
+    expect(fn.FunctionCode).toContain("event.viewer.ip");
+    expect(fn.FunctionCode).toContain("x-trefolio-viewer-ip");
+    expect(fn.FunctionConfig.Runtime).toBe("cloudfront-js-2.0");
+  });
+  it("one DNS-validated certificate in us-east-1 for both hosts", () => {
+    certs.hasResourceProperties("AWS::CertificateManager::Certificate", {
+      DomainName: "mcp.trefolio.com",
+      SubjectAlternativeNames: ["backend.trefolio.com"],
+      ValidationMethod: "DNS",
+    });
+  });
+  it("outputs the CNAME targets with the DNS-only warning", () => {
+    const outs = JSON.stringify(t.toJSON().Outputs);
+    expect(outs).toContain("DNS only");
+  });
+});
+
+describe("app wiring", () => {
+  it("refuses to synth without an alert email", () => {
+    expect(() => buildApp(new App(), { account: ENV.account, region: ENV.region, domain: "trefolio.com", ssmPrefix: "/trefolio-mcp/prod/", alertEmail: "", distDir: fakeDist() })).toThrow(/alertEmail/);
+  });
+});

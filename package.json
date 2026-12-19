@@ -8,7 +8,8 @@
   "workspaces": [
     "packages/*",
     "domains/*",
-    "apps/*"
+    "apps/*",
+    "infra"
   ],
   "scripts": {
     "test": "vitest run",
@@ -20,7 +21,11 @@
     "docker:reset": "docker compose -f docker/compose.yml down -v",
     "docker:logs": "docker compose -f docker/compose.yml logs -f orchestrator backend",
     "ln:setup": "node scripts/ln-setup.mjs",
-    "test:dynamo": "DYNAMODB_ENDPOINT=http://localhost:8000 vitest run packages/platform/test/stores.contract.test.ts"
+    "test:dynamo": "DYNAMODB_ENDPOINT=http://localhost:8000 vitest run packages/platform/test/stores.contract.test.ts",
+    "infra:synth": "npm run build && npm run synth -w infra -- -c alertEmail=${ALERT_EMAIL:-ops@example.com}",
+    "infra:diff": "npm run build && npm run diff -w infra -- -c alertEmail=$ALERT_EMAIL",
+    "infra:deploy": "npm run build && npm run deploy -w infra -- -c alertEmail=$ALERT_EMAIL",
+    "aws:secrets": "node scripts/aws-secrets.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

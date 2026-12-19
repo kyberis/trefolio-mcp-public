@@ -1,0 +1,128 @@
+import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
+import * as budgets from "aws-cdk-lib/aws-budgets";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
+import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import * as cw from "aws-cdk-lib/aws-cloudwatch";
+import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as sns from "aws-cdk-lib/aws-sns";
+import * as subs from "aws-cdk-lib/aws-sns-subscriptions";
+import * as ssm from "aws-cdk-lib/aws-ssm";
+import type { Construct } from "constructs";
+import { join } from "node:path";
+
+export interface PlatformProps extends StackProps {
+  domain: string;
+  ssmPrefix: string;
+  alertEmail: string;
+  distDir: string;
+  certificate: acm.ICertificate;
+  reservedConcurrency?: number;
+}
+
+/** Our viewer-request function: the only trusted source of the viewer IP (overwrites anything the client sent). */
+const VIEWER_IP_FN = `function handler(event) {
+  var request = event.request;
+  request.headers["x-trefolio-viewer-ip"] = { value: event.viewer.ip };
+  return request;
+}`;
+
+export class PlatformStack extends Stack {
+  constructor(scope: Construct, id: string, p: PlatformProps) {
+    super(scope, id, p);
+    const mcpHost = `mcp.${p.domain}`;
+    const backendHost = `backend.${p.domain}`;
+
+    const table = new dynamodb.Table(this, "Table", {
+      tableName: "trefolio-mcp",
+      partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PROVISIONED,
+      readCapacity: 20,
+      writeCapacity: 20,
+      timeToLiveAttribute: "ttl",
+      removalPolicy: RemovalPolicy.RETAIN,
+      deletionProtection: true,
+    });
+
+    const alarms = new sns.Topic(this, "Alarms");
+    alarms.addSubscription(new subs.EmailSubscription(p.alertEmail));
+
+    // String (not SecureString) so CloudFormation can resolve it into the CloudFront origin header.
+    const originVerify = ssm.StringParameter.valueForStringParameter(this, `${p.ssmPrefix}ORIGIN_VERIFY`);
+    const ssmArn = this.formatArn({ service: "ssm", resource: "parameter", resourceName: `${p.ssmPrefix.replace(/^\/|\/$/g, "")}/*` });
+    const viewerIp = new cloudfront.Function(this, "ViewerIp", {
+      code: cloudfront.FunctionCode.fromInline(VIEWER_IP_FN),
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      comment: "Sets x-trefolio-viewer-ip from the real viewer IP",
+    });
+
+    const site = (name: "orchestrator" | "backend", host: string) => {
+      const logGroup = new logs.LogGroup(this, `${name}Logs`, { retention: logs.RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY });
+      const fn = new lambda.Function(this, `${name}Fn`, {
+        runtime: lambda.Runtime.NODEJS_22_X,
+        architecture: lambda.Architecture.ARM_64,
+        handler: "index.handler",
+        code: lambda.Code.fromAsset(join(p.distDir, name)),
+        memorySize: 512,
+        timeout: Duration.seconds(30),
+        logGroup,
+        ...(p.reservedConcurrency ? { reservedConcurrentExecutions: p.reservedConcurrency } : {}),
+        environment: {
+          SECRETS_SOURCE: "ssm",
+          SSM_PREFIX: p.ssmPrefix,
+          DYNAMODB_TABLE: table.tableName,
+          LIGHTNING_BACKEND: "phoenixd",
+          PUBLIC_BASE_URL: `https://${mcpHost}`,
+          BACKEND_BASE_URL: `https://${backendHost}`,
+          NODE_OPTIONS: "--enable-source-maps",
+        },
+      });
+      table.grantReadWriteData(fn);
+      fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["ssm:GetParameters"], resources: [ssmArn] }));
+      new cw.Alarm(this, `${name}Errors`, {
+        metric: fn.metricErrors({ period: Duration.minutes(5) }),
+        threshold: 5,
+        evaluationPeriods: 1,
+        treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+        alarmDescription: `${name}: 5+ Lambda errors in 5 minutes`,
+      }).addAlarmAction(new cwActions.SnsAction(alarms));
+
+      const url = fn.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE, invokeMode: lambda.InvokeMode.BUFFERED });
+      const dist = new cloudfront.Distribution(this, `${name}Cdn`, {
+        domainNames: [host],
+        certificate: p.certificate,
+        priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+        httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
+        comment: host,
+        defaultBehavior: {
+          origin: new origins.FunctionUrlOrigin(url, { customHeaders: { "x-origin-verify": originVerify } }),
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+          originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+          functionAssociations: [{ function: viewerIp, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
+        },
+      });
+      new CfnOutput(this, `${name}Cname`, {
+        value: dist.distributionDomainName,
+        description: `Cloudflare: CNAME ${host} -> this value, DNS only (grey cloud), never proxied`,
+      });
+      new CfnOutput(this, `${name}FunctionUrl`, { value: url.url, description: `Direct ${name} URL: must answer 403 (only CloudFront has the origin secret)` });
+    };
+    site("orchestrator", mcpHost);
+    site("backend", backendHost);
+
+    new budgets.CfnBudget(this, "Budget", {
+      budget: { budgetName: "trefolio-mcp-monthly", budgetType: "COST", timeUnit: "MONTHLY", budgetLimit: { amount: 5, unit: "USD" } },
+      notificationsWithSubscribers: [1, 5].map((threshold) => ({
+        notification: { notificationType: "ACTUAL", comparisonOperator: "GREATER_THAN", threshold, thresholdType: "ABSOLUTE_VALUE" },
+        subscribers: [{ subscriptionType: "EMAIL", address: p.alertEmail }],
+      })),
+    });
+  }
+}

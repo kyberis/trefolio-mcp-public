@@ -21,6 +21,10 @@ export const DeInput = z.object({
   })).max(200).optional().describe("Vorabpauschalen for the previous calendar year, deemed received on the first working day of tax_year (InvStG §18(3))"),
   other_capital_income_eur: z.number().optional().describe("Dividends and interest of the year not yet taxed (e.g. at a foreign broker); they use the Sparer-Pauschbetrag first"),
   sparer_used_eur: z.number().min(0).optional().describe("Sparer-Pauschbetrag already used elsewhere (Freistellungsauftrag at a German bank)"),
+  prior_losses: z.object({
+    share_eur: z.number().min(0).optional().describe("Share-sale losses carried forward (Aktienverlusttopf, last Verlustfeststellung or bank Verlustbescheinigung)"),
+    general_eur: z.number().min(0).optional().describe("Other capital losses carried forward (allgemeiner Verlusttopf)"),
+  }).optional().describe("Capital losses carried forward from previous years (§20(6) EStG), as positive amounts. Crypto (§23) losses are not taken"),
 });
 
 const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
@@ -77,8 +81,18 @@ export const deCapitalGains = defineTool({
     const sharePot0 = sharePot, generalPot0 = generalPot;
     // §20(6) S.4: share losses only against share gains; general losses offset everything.
     if (generalPot < 0 && sharePot > 0) { const x = Math.min(-generalPot, sharePot); generalPot += x; sharePot -= x; }
+    // §20(6) S.2-4: prior share losses only against share gains; prior general losses against any capital income (general first).
+    const shareCf = input.prior_losses?.share_eur ?? 0, generalCf = input.prior_losses?.general_eur ?? 0;
+    const useShare = Math.min(shareCf, Math.max(sharePot, 0));
+    sharePot -= useShare;
+    const useGenGeneral = Math.min(generalCf, Math.max(generalPot, 0));
+    generalPot -= useGenGeneral;
+    const useGenShare = Math.min(generalCf - useGenGeneral, Math.max(sharePot, 0));
+    sharePot -= useGenShare;
+    const shareLeft = shareCf - useShare, generalLeft = generalCf - useGenGeneral - useGenShare;
     const positive = Math.max(sharePot, 0) + Math.max(generalPot, 0);
-    const allowance = Math.max(sparer(input.joint) - (input.sparer_used_eur ?? 0), 0);
+    // §20(9) S.4: the allowance cannot exceed the income left after the netting of paragraph 6.
+    const allowance = Math.min(Math.max(sparer(input.joint) - (input.sparer_used_eur ?? 0), 0), positive);
     const taxable = Math.max(positive - allowance, 0);
     const incomeTax = round2(taxable * FLAT_RATE);
     const soli = round2(incomeTax * SOLI);
@@ -102,7 +116,8 @@ export const deCapitalGains = defineTool({
           income_tax_eur: incomeTax,
           soli_eur: soli,
           tax_estimate_eur: round2(incomeTax + soli),
-          carryforward: { share_losses_eur: round2(Math.min(sharePot, 0)), general_losses_eur: round2(Math.min(generalPot, 0)) },
+          prior_losses_used: { share_eur: round2(useShare), general_eur: round2(useGenGeneral + useGenShare) },
+          carryforward: { share_losses_eur: round2(Math.min(sharePot, 0) - shareLeft), general_losses_eur: round2(Math.min(generalPot, 0) - generalLeft) },
         },
         crypto: {
           exempt_gain_eur: round2(sum(crypto.filter((d) => d.crypto_exempt).map((d) => Math.max(d.gain_eur, 0)))),
@@ -120,7 +135,7 @@ export const deCapitalGains = defineTool({
           "Crypto (§23 EStG): taxable if sold within one year, at the personal rate; total private-sale gains below 1,000 EUR are tax-free, above it everything is taxed. Crypto losses only offset §23 gains (one-year carry-back or carry-forward). Soli on the personal income tax is not included.",
           "Crypto FIFO runs per wallet when `wallet` is given (BMF letter of 6 March 2025); without it, across all trades of the asset.",
           "The crypto Freigrenze covers all §23 private sales (e.g. gold); only the crypto trades sent are included.",
-          "Losses carried from previous years are not taken as input.",
+          "Capital losses from previous years are taken in `prior_losses` and offset before the Sparer-Pauschbetrag (§20(6), §20(9) S.4 EStG); losses withheld by a German bank need its Verlustbescheinigung (§20(6) S.5). Crypto (§23) losses from previous years are not taken.",
         ],
       }, [ECB_SOURCE, ...SOURCES], ctx.now()),
     };

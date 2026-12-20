@@ -103,3 +103,28 @@ describe("de_capital_gains: private crypto sales (§23 EStG)", () => {
     expect(r.ok).toBe(false);
   });
 });
+
+describe("de_capital_gains: prior-year loss carryforward (§20(6) S.2-4, §20(9) S.4 EStG)", () => {
+  const shareGain = [tr("2025-01-10", "buy", "SAP", 10, 100), tr("2025-09-01", "sell", "SAP", 10, 400)]; // +3,000 share pot
+  const bondGain = [tr("2025-01-10", "buy", "BOND", 10, 100, "other"), tr("2025-09-01", "sell", "BOND", 10, 200, "other")]; // +1,000 general pot
+  it("share losses carried forward offset only share gains, before the Sparer-Pauschbetrag", async () => {
+    const r = await run({ tax_year: 2025, trades: [...shareGain, ...bondGain], prior_losses: { share_eur: 2500 } });
+    // shares 3,000 − 2,500 = 500; general 1,000; 1,500 − 1,000 allowance = 500 taxable
+    expect(r.data.capital).toMatchObject({ taxable_eur: 500, prior_losses_used: { share_eur: 2500, general_eur: 0 }, carryforward: { share_losses_eur: 0, general_losses_eur: 0 } });
+  });
+  it("unused share losses stay share losses; they never touch general income", async () => {
+    const r = await run({ tax_year: 2025, trades: bondGain, prior_losses: { share_eur: 5000 } });
+    expect(r.data.capital).toMatchObject({ taxable_eur: 0, sparer_pauschbetrag_eur: 1000, prior_losses_used: { share_eur: 0, general_eur: 0 }, carryforward: { share_losses_eur: -5000, general_losses_eur: 0 } });
+  });
+  it("general losses carried forward offset general income first, then share gains; the rest carries on", async () => {
+    const r = await run({ tax_year: 2025, trades: [...shareGain, ...bondGain], prior_losses: { general_eur: 3500 } });
+    // general 1,000 − 1,000; shares 3,000 − 2,500 = 500 → below the allowance; nothing left over
+    expect(r.data.capital).toMatchObject({ taxable_eur: 0, sparer_pauschbetrag_eur: 500, prior_losses_used: { share_eur: 0, general_eur: 3500 }, carryforward: { general_losses_eur: 0 } });
+    const more = await run({ tax_year: 2025, trades: bondGain, prior_losses: { general_eur: 1500 } });
+    expect(more.data.capital).toMatchObject({ taxable_eur: 0, prior_losses_used: { general_eur: 1000 }, carryforward: { general_losses_eur: -500 } });
+  });
+  it("without prior_losses nothing changes", async () => {
+    const r = await run({ tax_year: 2025, trades: shareGain });
+    expect(r.data.capital).toMatchObject({ taxable_eur: 2000, prior_losses_used: { share_eur: 0, general_eur: 0 } });
+  });
+});

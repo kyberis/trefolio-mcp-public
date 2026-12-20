@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { buildApp } from "../lib/app.ts";
+import { RESTORE_WWW_AUTH_FN } from "../lib/platform-stack.ts";
 
 const ENV = { account: "123456789012", region: "eu-west-1" };
 
@@ -127,10 +128,23 @@ describe("cloudfront", () => {
     expect(backend.DefaultCacheBehavior.CachePolicyId).toBe("4135ea2d-6df8-44a3-9df3-4b5a84be39ad"); // CachingDisabled
   });
   it("the viewer function overwrites x-trefolio-viewer-ip with the real viewer IP", () => {
-    const fn = resources(t).find(([, r]) => r.Type === "AWS::CloudFront::Function")![1].Properties;
+    const fn = resources(t).find(([, r]) => r.Type === "AWS::CloudFront::Function" && r.Properties.FunctionCode.includes("event.viewer.ip"))![1].Properties;
     expect(fn.FunctionCode).toContain("event.viewer.ip");
     expect(fn.FunctionCode).toContain("x-trefolio-viewer-ip");
     expect(fn.FunctionConfig.Runtime).toBe("cloudfront-js-2.0");
+  });
+  it("orchestrator restores WWW-Authenticate on responses (Lambda URLs rename it to x-amzn-remapped-www-authenticate)", () => {
+    const dists = resources(t).filter(([, r]) => r.Type === "AWS::CloudFront::Distribution").map(([, r]) => r.Properties.DistributionConfig);
+    const mcp = dists.find((d) => d.Aliases[0] === "mcp.trefolio.com")!;
+    expect(mcp.DefaultCacheBehavior.FunctionAssociations.map((a: any) => a.EventType).sort()).toEqual(["viewer-request", "viewer-response"]);
+  });
+  it("the restore function copies the remapped header back and drops the remapped one", () => {
+    const handler = new Function(`${RESTORE_WWW_AUTH_FN}; return handler;`)();
+    const res = handler({ response: { statusCode: 402, headers: { "x-amzn-remapped-www-authenticate": { value: 'L402 macaroon="m", invoice="lnbc1"' } } } });
+    expect(res.headers["www-authenticate"]).toEqual({ value: 'L402 macaroon="m", invoice="lnbc1"' });
+    expect(res.headers["x-amzn-remapped-www-authenticate"]).toBeUndefined();
+    const plain = handler({ response: { statusCode: 200, headers: { "content-type": { value: "application/json" } } } });
+    expect(plain.headers).toEqual({ "content-type": { value: "application/json" } });
   });
   it("one DNS-validated certificate in us-east-1 for both hosts", () => {
     certs.hasResourceProperties("AWS::CertificateManager::Certificate", {

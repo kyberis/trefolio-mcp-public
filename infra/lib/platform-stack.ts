@@ -32,6 +32,17 @@ const VIEWER_IP_FN = `function handler(event) {
   return request;
 }`;
 
+/** Viewer-response: Lambda Function URLs rename WWW-Authenticate to x-amzn-remapped-www-authenticate; standard L402 clients need the original. */
+export const RESTORE_WWW_AUTH_FN = `function handler(event) {
+  var response = event.response;
+  var remapped = response.headers["x-amzn-remapped-www-authenticate"];
+  if (remapped) {
+    response.headers["www-authenticate"] = { value: remapped.value };
+    delete response.headers["x-amzn-remapped-www-authenticate"];
+  }
+  return response;
+}`;
+
 export class PlatformStack extends Stack {
   constructor(scope: Construct, id: string, p: PlatformProps) {
     super(scope, id, p);
@@ -60,6 +71,11 @@ export class PlatformStack extends Stack {
       code: cloudfront.FunctionCode.fromInline(VIEWER_IP_FN),
       runtime: cloudfront.FunctionRuntime.JS_2_0,
       comment: "Sets x-trefolio-viewer-ip from the real viewer IP",
+    });
+    const restoreWwwAuth = new cloudfront.Function(this, "RestoreWwwAuthenticate", {
+      code: cloudfront.FunctionCode.fromInline(RESTORE_WWW_AUTH_FN),
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      comment: "Restores WWW-Authenticate renamed by Lambda Function URLs",
     });
 
     // CloudFront only forwards Authorization (L402 / Bearer credits) if it is part of the cache key.
@@ -121,7 +137,11 @@ export class PlatformStack extends Stack {
           // The backend never needs Authorization (cookie session) and must never be cached.
           cachePolicy: name === "orchestrator" ? withAuthorization : cloudfront.CachePolicy.CACHING_DISABLED,
           originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-          functionAssociations: [{ function: viewerIp, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
+          functionAssociations: [
+            { function: viewerIp, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST },
+            // Only the orchestrator answers 402 with an L402 challenge.
+            ...(name === "orchestrator" ? [{ function: restoreWwwAuth, eventType: cloudfront.FunctionEventType.VIEWER_RESPONSE }] : []),
+          ],
         },
       });
       new CfnOutput(this, `${name}Cname`, {

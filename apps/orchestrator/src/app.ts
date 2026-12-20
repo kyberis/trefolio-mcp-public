@@ -4,7 +4,7 @@ import type { AppDeps } from "./deps.ts";
 import { executeCall, parseAuthorization } from "./billing/gate.ts";
 import { handleMcp } from "./mcp.ts";
 import { trafficMiddleware } from "./traffic.ts";
-import { llmsTxt, openApiDoc, pricingDoc, PRIVACY, serverJson, wellKnown } from "./discovery.ts";
+import { INDEX402_VERIFY_HASH, llmsTxt, openApiDoc, pricingDoc, PRIVACY, serverJson, wellKnown } from "./discovery.ts";
 
 const CACHE = { "Cache-Control": "public, max-age=60" };
 
@@ -25,6 +25,7 @@ export function createOrchestrator(deps: AppDeps) {
   app.get("/.well-known/mcp.json", async (c) => c.json(wellKnown(deps.domains, await deps.settings.get(), base), 200, CACHE));
   app.get("/llms.txt", async (c) => c.text(llmsTxt(deps.domains, await deps.settings.get(), base), 200, CACHE));
   app.get("/privacy", (c) => c.text(PRIVACY, 200, CACHE));
+  app.get("/.well-known/402index-verify.txt", (c) => c.text(INDEX402_VERIFY_HASH, 200, CACHE));
   app.get("/", async (c) => c.text(llmsTxt(deps.domains, await deps.settings.get(), base), 200, CACHE));
 
   app.all("/mcp", (c) => handleMcp(c.req.raw, deps, "all"));

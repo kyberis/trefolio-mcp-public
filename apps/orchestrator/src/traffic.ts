@@ -4,7 +4,7 @@ import { toolIndex } from "./deps.ts";
 import { systemTools } from "./system-tools.ts";
 import { clientIp, ipClientId } from "./ids.ts";
 
-const DOCS = new Set(["/", "/llms.txt", "/pricing.json", "/openapi.json", "/server.json", "/.well-known/mcp.json", "/privacy"]);
+const DOCS = new Set(["/", "/llms.txt", "/pricing.json", "/openapi.json", "/server.json", "/.well-known/mcp.json", "/.well-known/402index-verify.txt", "/privacy"]);
 const MCP_METHODS = new Set([
   "initialize", "notifications/initialized", "ping", "tools/list", "tools/call",
   "resources/list", "resources/templates/list", "prompts/list", "logging/setLevel",

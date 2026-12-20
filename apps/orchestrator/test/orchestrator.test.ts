@@ -22,7 +22,7 @@ describe("MCP endpoints", () => {
   it("lists paid and free tools on /mcp", async () => {
     const { app } = makeApp();
     const r = await rpc(app, "/mcp", "tools/list");
-    expect(r.tools.map((t: any) => t.name).sort()).toEqual(["buy_credits", "de_capital_gains", "es_savings_gains", "get_balance", "get_example", "get_pricing", "nl_box3", "pt_capital_gains", "pt_crypto_gains"]);
+    expect(r.tools.map((t: any) => t.name).sort()).toEqual(["buy_credits", "de_capital_gains", "es_savings_gains", "get_balance", "get_example", "get_pricing", "nl_box3", "pt_capital_gains", "pt_crypto_gains", "validate_trades"]);
     const cg = r.tools.find((t: any) => t.name === "pt_capital_gains");
     expect(cg.description).toMatch(/500 sats via L402/);
     expect(Object.keys(cg.inputSchema.properties)).toEqual(expect.arrayContaining(["tax_year", "trades", "l402", "credits_token"]));
@@ -30,7 +30,7 @@ describe("MCP endpoints", () => {
   it("serves a per-domain endpoint", async () => {
     const { app } = makeApp();
     const r = await rpc(app, "/mcp/tax-pt", "tools/list");
-    expect(r.tools.length).toBe(6);
+    expect(r.tools.length).toBe(7);
     const nf = await app.request("/mcp/nope", { method: "POST", body: "{}" });
     expect(nf.status).toBe(404);
   });

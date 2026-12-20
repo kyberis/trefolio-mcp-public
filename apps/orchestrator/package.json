@@ -1,7 +1,1 @@
-{
-  "name": "@trefolio/orchestrator",
-  "private": true,
-  "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@trefolio/domain-sdk": "*", "@trefolio/data": "*", "@trefolio/platform": "*", "@trefolio/domain-tax-pt": "*", "@trefolio/domain-tax-es": "*", "@trefolio/domain-tax-nl": "*", "@trefolio/domain-tax-de": "*", "@trefolio/domain-_template": "*" }
-}
+{"name": "@trefolio/orchestrator", "private": true, "type": "module", "exports": {".": "./src/index.ts"}, "dependencies": {"@trefolio/domain-sdk": "*", "@trefolio/data": "*", "@trefolio/platform": "*", "@trefolio/domain-tax-pt": "*", "@trefolio/domain-tax-es": "*", "@trefolio/domain-tax-nl": "*", "@trefolio/domain-tax-de": "*", "@trefolio/domain-_template": "*", "@trefolio/tax-core": "*"}}

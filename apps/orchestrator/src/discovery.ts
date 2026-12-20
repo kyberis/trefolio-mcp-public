@@ -137,6 +137,7 @@ export function llmsTxt(domains: DomainManifest[], s: Settings, base: string) {
     ...tools.map(({ def, price }) => `- ${def.name} (${s.paymentsEnabled ? `${price} sats` : "free"}): ${describeWithPrice(def, price).split("\n")[0]}`),
     "- get_pricing (free): current prices as JSON.",
     "- get_example (free): runs any paid tool on a fixed sample and returns the real output, so you can check it before paying.",
+    "- validate_trades (free): checks your own input for a paid tool with the same engine (valid or the exact error), returns the price and your FIFO open positions. Paid calls also run this check before any invoice, so a bad input is never charged.",
     "- buy_credits (free): Lightning invoice + prepaid credits token.",
     "- get_balance (free): remaining credits.",
     "",

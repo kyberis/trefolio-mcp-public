@@ -12,6 +12,20 @@ const EPS = 1e-9;
  * Trades are ordered by date; same-day trades keep input order.
  */
 export function fifoMatch(trades: Trade[]): Disposal[] | FifoError {
+  const r = fifoRun(trades);
+  return "error" in r ? r : r.out;
+}
+
+export interface OpenLot { asset: string; date: string; quantity: number; unit_cost: number; currency: string }
+
+/** What FIFO leaves unsold after all trades, oldest lot first per asset (unit_cost includes the buy fees share, in the trade currency). */
+export function openLots(trades: Trade[]): OpenLot[] | FifoError {
+  const r = fifoRun(trades);
+  if ("error" in r) return r;
+  return [...r.lots].flatMap(([asset, q]) => q.filter((l) => l.qty > EPS).map((l) => ({ asset, date: l.date, quantity: l.qty, unit_cost: l.unitCost, currency: l.currency })));
+}
+
+function fifoRun(trades: Trade[]): { out: Disposal[]; lots: Map<string, { date: string; qty: number; unitCost: number; currency: string }[]> } | FifoError {
   const ordered = trades.map((t, i) => ({ t, i })).sort((a, b) => a.t.date.localeCompare(b.t.date) || a.i - b.i).map((x) => x.t);
   const lots = new Map<string, { date: string; qty: number; unitCost: number; currency: string }[]>();
   const out: Disposal[] = [];
@@ -42,5 +56,5 @@ export function fifoMatch(trades: Trade[]): Disposal[] | FifoError {
       if (lot.qty <= EPS) q.shift();
     }
   }
-  return out;
+  return { out, lots };
 }

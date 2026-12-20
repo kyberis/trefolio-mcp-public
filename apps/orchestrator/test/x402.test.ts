@@ -144,8 +144,7 @@ describe("x402 payment", () => {
     const { f, calls } = fakeFacilitator();
     const { app } = makeApp({ settings: { x402PayTo: PAY_TO }, facilitator: f });
     const bad = { tax_year: 2025, trades: [{ date: "2025-09-01", side: "sell", asset: "AAPL", quantity: 10, price: 150, currency: "EUR" }] };
-    const first = await rest(app, "pt_capital_gains", bad);
-    const required = unb64(first.res.headers.get("payment-required"));
+    const { required } = await challenge(app);
     const r = await rest(app, "pt_capital_gains", bad, { "payment-signature": b64(v2Payment(required.accepts[0])) });
     expect(r.res.status).toBe(400);
     expect(r.body.refund_note).toMatch(/not charged/i);

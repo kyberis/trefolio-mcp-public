@@ -4,6 +4,9 @@ import type { AppDeps } from "./deps.ts";
 import { pricingDoc } from "./discovery.ts";
 import { toolIndex } from "./deps.ts";
 import { notePayment } from "./billing/payment-log.ts";
+import { preflight } from "./billing/preflight.ts";
+import { usdcDecimal } from "./billing/x402.ts";
+import { openLots } from "@trefolio/tax-core";
 
 export type SystemResult = { status: number; body: Record<string, unknown> };
 
@@ -54,6 +57,31 @@ export const systemTools = {
         status: 200,
         body: { example: true, tool: args.tool, input: t.def.example as Record<string, unknown>, output: r.data as Record<string, unknown>, note: `Sample input only. Call ${args.tool} with your own data (${price} sats via L402 or prepaid credits).` },
       };
+    },
+  },
+  validate_trades: {
+    description:
+      "Checks an input for a paid tool before paying, with the same engine: returns valid true/false with the exact error a paid call would give, " +
+      "the price, and the FIFO open positions (unsold lots) left by the trades. Free. Does not return the tax result.",
+    input: z.object({
+      tool: z.string().describe("Paid tool name, e.g. es_savings_gains"),
+      input: z.record(z.string(), z.unknown()).describe("The arguments you would pass to that tool"),
+    }),
+    async run(args: { tool: string; input: Record<string, unknown> }, deps: AppDeps): Promise<SystemResult> {
+      const t = toolIndex(deps.domains).get(args.tool);
+      const settings = await deps.settings.get();
+      if (!t || !settings.tools[args.tool]?.enabled) return { status: 404, body: { error: "unknown_tool", message: `No paid tool named ${args.tool}. Call get_pricing for the list.` } };
+      const price = settings.paymentsEnabled ? settings.tools[args.tool].priceSats : 0;
+      const base = { tool: args.tool, price_sats: price, ...(settings.x402PayTo && price > 0 ? { price_usdc: usdcDecimal(price) } : {}) };
+      const parsed = t.def.input.safeParse(args.input);
+      if (!parsed.success) return { status: 200, body: { valid: false, ...base, error: "invalid_input", message: parsed.error.message } };
+      const pre = await preflight(t.def, parsed.data, deps);
+      if (pre.kind === "rejected") return { status: 200, body: { valid: false, ...base, error: pre.error, message: pre.message, ...(pre.hint ? { hint: pre.hint } : {}) } };
+      if (pre.kind === "unknown") return { status: 503, body: { error: "upstream_unavailable", message: "The check could not finish right now; try again later." } };
+      const trades = (parsed.data as { trades?: unknown[] }).trades;
+      const lots = Array.isArray(trades) ? openLots(trades as never) : undefined;
+      return { status: 200, body: { valid: true, ...base, ...(trades ? { trades: trades.length } : {}), ...(lots && !("error" in lots) ? { open_positions: lots } : {}),
+        note: `Call ${args.tool} with the same input to get the result.` } };
     },
   },
   get_balance: {

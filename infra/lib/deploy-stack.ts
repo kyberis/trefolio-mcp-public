@@ -5,6 +5,8 @@ import type { Construct } from "constructs";
 export interface DeployProps extends StackProps {
   /** owner/name of the GitHub repo whose workflows may deploy. */
   githubRepo: string;
+  /** OIDC subject of the repo: owner@ownerId/repo@repoId (the repo uses immutable subjects). */
+  githubSubject: string;
   /** Only workflows running on this branch may assume the role. */
   branch: string;
 }
@@ -26,7 +28,7 @@ export class DeployStack extends Stack {
       assumedBy: new iam.WebIdentityPrincipal(provider.oidcProviderArn, {
         StringEquals: {
           [`${issuer}:aud`]: "sts.amazonaws.com",
-          [`${issuer}:sub`]: `repo:${p.githubRepo}:ref:refs/heads/${p.branch}`,
+          [`${issuer}:sub`]: `repo:${p.githubSubject}:ref:refs/heads/${p.branch}`,
         },
       }),
     });

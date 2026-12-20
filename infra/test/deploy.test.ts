@@ -6,6 +6,7 @@ import { DeployStack } from "../lib/deploy-stack.ts";
 const t = Template.fromStack(new DeployStack(new App(), "TrefolioMcpDeploy", {
   env: { account: "123456789012", region: "eu-west-1" },
   githubRepo: "kyberis/trefolio-mcp",
+  githubSubject: "kyberis@2781294/trefolio-mcp@1503716256",
   branch: "main",
 }));
 const res = (type: string) => Object.values(t.toJSON().Resources as Record<string, any>).filter((r) => r.Type === type);
@@ -24,7 +25,8 @@ describe("GitHub Actions deploy role (OIDC)", () => {
     expect(stmt.Condition).toEqual({
       StringEquals: {
         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-        "token.actions.githubusercontent.com:sub": "repo:kyberis/trefolio-mcp:ref:refs/heads/main",
+        // The repo uses immutable OIDC subjects (owner@id/repo@id): a recreated repo with the same name gets no access.
+        "token.actions.githubusercontent.com:sub": "repo:kyberis@2781294/trefolio-mcp@1503716256:ref:refs/heads/main",
       },
     });
   });

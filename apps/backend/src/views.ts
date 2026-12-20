@@ -22,7 +22,7 @@ export const layout = (title: string, body: H, nav = true) => html`<!doctype htm
   code { font-size: 12px; }
   pre { background: #8881; border: 1px solid var(--b); border-radius: 8px; padding: .75rem; overflow: auto; max-height: 60vh; font-size: 12px; }
 </style></head><body>
-${nav ? html`<header><b>trefolio MCP</b><a href="/">Resumen</a><a href="/settings">Configuración</a><a href="/clients">Clientes</a><a href="/calls">Llamadas</a><a href="/payments">Pagos</a>
+${nav ? html`<header><b>trefolio MCP</b><a href="/">Resumen</a><a href="/settings">Configuración</a><a href="/clients">Clientes</a><a href="/traffic">Tráfico</a><a href="/calls">Llamadas</a><a href="/payments">Pagos</a>
 <form method="post" action="/logout"><button>Salir</button></form></header>` : ""}
 <main>${body}</main></body></html>`;
 

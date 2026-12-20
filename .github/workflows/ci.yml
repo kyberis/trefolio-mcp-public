@@ -29,7 +29,8 @@ jobs:
   # Needs repo secrets AWS_DEPLOY_ROLE_ARN (output of TrefolioMcpDeploy) and ALERT_EMAIL.
   deploy:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Only the canonical private repo deploys; the public mirror has no AWS access.
+    if: github.repository == 'kyberis/trefolio-mcp' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency: { group: deploy-prod, cancel-in-progress: false }
     permissions:

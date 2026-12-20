@@ -117,6 +117,7 @@ describe("discovery", () => {
     expect(s.name).toBe("com.trefolio/finance-tools");
     expect(s.description.length, "MCP registry rejects descriptions over 100 chars").toBeLessThanOrEqual(100);
     expect(s.remotes[0]).toEqual({ type: "streamable-http", url: "https://mcp.trefolio.localhost/mcp" });
+    expect(s.repository).toEqual({ url: "https://github.com/kyberis/trefolio-mcp-public", source: "github" });
     const w = await (await app.request("/.well-known/mcp.json")).json() as any;
     expect(w.servers.map((x: any) => x.url)).toEqual(["https://mcp.trefolio.localhost/mcp", ...["tax-pt", "tax-es", "tax-nl", "tax-de"].map((d) => `https://mcp.trefolio.localhost/mcp/${d}`)]);
     expect(w.payment.l402).toBeDefined();

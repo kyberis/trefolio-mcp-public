@@ -13,6 +13,7 @@ export interface AppOptions {
   reservedConcurrency?: number;
   originVersion?: string;
   githubRepo?: string;
+  githubSubject?: string;
 }
 
 export function buildApp(app: App, o: AppOptions) {
@@ -37,6 +38,8 @@ export function buildApp(app: App, o: AppOptions) {
   const deploy = new DeployStack(app, "TrefolioMcpDeploy", {
     env: { account: o.account, region: o.region },
     githubRepo: o.githubRepo ?? "kyberis/trefolio-mcp",
+    // gh api repos/OWNER/REPO/actions/oidc/customization/sub -> sub_claim_prefix without "repo:"
+    githubSubject: o.githubSubject ?? "kyberis@2781294/trefolio-mcp@1503716256",
     branch: "main",
   });
   return { certs, platform, deploy };

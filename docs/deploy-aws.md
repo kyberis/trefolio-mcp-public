@@ -151,7 +151,7 @@ Puesta en marcha (una vez):
    ```
 3. Mergear a `main`. El job `deploy` aparece en la pestaña Actions.
 
-Si el repo cambia de nombre, redesplegá el stack con `-c githubRepo=owner/nuevo-nombre`.
+El rol confía en el sujeto inmutable del repo (`owner@id/repo@id`, ver `gh api repos/kyberis/trefolio-mcp/actions/oidc/customization/sub`). Para otro repo, redesplegá con `-c githubRepo=owner/repo -c githubSubject=owner@id/repo@id`.
 
 Lo que CI no toca: phoenixd en la Mac, los secretos de SSM y los registros de Cloudflare.
 

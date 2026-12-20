@@ -196,18 +196,21 @@ export class PlatformStack extends Stack {
     killFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:PutFunctionConcurrency"], resources: fns.map((f) => f.functionArn) }));
     killTopic.addSubscription(new subs.LambdaSubscription(killFn));
 
-    const budget = new budgets.CfnBudget(this, "Budget", {
+    new budgets.CfnBudget(this, "Budget", {
       budget: { budgetName: "trefolio-mcp-monthly", budgetType: "COST", timeUnit: "MONTHLY", budgetLimit: { amount: 5, unit: "USD" } },
-      notificationsWithSubscribers: [
-        ...[1, 5].map((threshold) => ({
-          notification: { notificationType: "ACTUAL", comparisonOperator: "GREATER_THAN", threshold, thresholdType: "ABSOLUTE_VALUE" },
-          subscribers: [{ subscriptionType: "EMAIL", address: p.alertEmail }],
-        })),
-        {
-          notification: { notificationType: "ACTUAL", comparisonOperator: "GREATER_THAN", threshold: KILL_AT_USD, thresholdType: "ABSOLUTE_VALUE" },
-          subscribers: [{ subscriptionType: "EMAIL", address: p.alertEmail }, { subscriptionType: "SNS", address: killTopic.topicArn }],
-        },
-      ],
+      notificationsWithSubscribers: [1, 5].map((threshold) => ({
+        notification: { notificationType: "ACTUAL", comparisonOperator: "GREATER_THAN", threshold, thresholdType: "ABSOLUTE_VALUE" },
+        subscribers: [{ subscriptionType: "EMAIL", address: p.alertEmail }],
+      })),
+    });
+    // Separate budget: editing the notifications of the one above would make CloudFormation replace it,
+    // and the replacement fails on the duplicate name.
+    const budget = new budgets.CfnBudget(this, "KillSwitchBudget", {
+      budget: { budgetName: "trefolio-mcp-kill-switch", budgetType: "COST", timeUnit: "MONTHLY", budgetLimit: { amount: KILL_AT_USD, unit: "USD" } },
+      notificationsWithSubscribers: [{
+        notification: { notificationType: "ACTUAL", comparisonOperator: "GREATER_THAN", threshold: KILL_AT_USD, thresholdType: "ABSOLUTE_VALUE" },
+        subscribers: [{ subscriptionType: "EMAIL", address: p.alertEmail }, { subscriptionType: "SNS", address: killTopic.topicArn }],
+      }],
     });
     // Budgets validates the SNS topic policy at creation time.
     budget.node.addDependency(killTopic);

@@ -30,6 +30,8 @@ beforeAll(() => {
 const resources = (tpl: Template) => Object.entries(tpl.toJSON().Resources as Record<string, { Type: string; Properties?: any }>);
 const ours = () => resources(t).filter(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.Handler === "index.handler" && r.Properties?.Runtime === "nodejs22.x" && !r.Properties?.Code?.ZipFile);
 
+const budget = (name: string) => resources(t).find(([, r]) => r.Type === "AWS::Budgets::Budget" && r.Properties.Budget.BudgetName === name)![1].Properties;
+
 describe("free-tier guardrails", () => {
   it("DynamoDB is provisioned 20/20 with TTL, retained and deletion-protected", () => {
     t.resourceCountIs("AWS::DynamoDB::Table", 1);
@@ -58,20 +60,26 @@ describe("free-tier guardrails", () => {
     for (const [, r] of groups) expect(r.Properties.RetentionInDays).toBe(7);
   });
   it("monthly budget alerts at 1 and 5 USD to the alert email", () => {
-    const b = resources(t).find(([, r]) => r.Type === "AWS::Budgets::Budget")![1].Properties;
+    const b = budget("trefolio-mcp-monthly");
     expect(b.Budget.BudgetType).toBe("COST");
-    const alerts = b.NotificationsWithSubscribers.filter((n: any) => n.Notification.Threshold < 10);
-    expect(alerts.map((n: any) => n.Notification.Threshold).sort()).toEqual([1, 5]);
-    for (const n of b.NotificationsWithSubscribers) expect(n.Notification.ThresholdType).toBe("ABSOLUTE_VALUE");
-    for (const n of alerts) expect(n.Subscribers).toEqual([{ SubscriptionType: "EMAIL", Address: "ops@example.com" }]);
+    expect(b.Budget.BudgetName).toBe("trefolio-mcp-monthly");
+    expect(b.NotificationsWithSubscribers.map((n: any) => n.Notification.Threshold).sort()).toEqual([1, 5]);
+    for (const n of b.NotificationsWithSubscribers) {
+      expect(n.Notification.ThresholdType).toBe("ABSOLUTE_VALUE");
+      expect(n.Subscribers).toEqual([{ SubscriptionType: "EMAIL", Address: "ops@example.com" }]);
+    }
   });
 });
 
 describe("cost kill switch", () => {
   const killFn = () => resources(t).find(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.Code?.ZipFile?.includes("PutFunctionConcurrency"));
   it("at 10 USD of actual monthly spend the budget emails and publishes to the kill-switch topic", () => {
-    const b = resources(t).find(([, r]) => r.Type === "AWS::Budgets::Budget")![1].Properties;
-    const kill = b.NotificationsWithSubscribers.find((n: any) => n.Notification.Threshold === 10);
+    // A separate budget: changing the notifications of an existing one makes CloudFormation replace it,
+    // and the replacement fails on the duplicate name.
+    const b = budget("trefolio-mcp-kill-switch");
+    expect(b.NotificationsWithSubscribers).toHaveLength(1);
+    const kill = b.NotificationsWithSubscribers[0];
+    expect(kill.Notification.Threshold).toBe(10);
     expect(kill.Notification).toMatchObject({ NotificationType: "ACTUAL", ComparisonOperator: "GREATER_THAN" });
     expect(kill.Subscribers.map((x: any) => x.SubscriptionType).sort()).toEqual(["EMAIL", "SNS"]);
     const topics = resources(t).filter(([, r]) => r.Type === "AWS::SNS::TopicPolicy");

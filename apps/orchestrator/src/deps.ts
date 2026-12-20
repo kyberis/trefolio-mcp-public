@@ -1,5 +1,5 @@
 import type { DomainManifest, ToolDef } from "@trefolio/domain-sdk";
-import type { Config, LightningNode, SettingsCache, Stores } from "@trefolio/platform";
+import type { Config, LightningNode, PaymentNotifier, SettingsCache, Stores } from "@trefolio/platform";
 
 export interface AppDeps {
   domains: DomainManifest[];
@@ -11,6 +11,8 @@ export interface AppDeps {
   now: () => Date;
   /** Deadline for a domain handler; on timeout the caller is refunded. Lambda timeout is 30 s. */
   toolTimeoutMs?: number;
+  /** Emails the owner on each received payment (SNS in prod). */
+  notifier?: PaymentNotifier;
 }
 
 export type PaidTool = { def: ToolDef<any>; domain: DomainManifest };

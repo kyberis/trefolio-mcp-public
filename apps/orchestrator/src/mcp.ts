@@ -13,6 +13,22 @@ const PAYMENT_ARGS = {
   credits_token: z.string().optional().describe("Prepaid credits token from buy_credits"),
 };
 
+/**
+ * Loose on purpose: documents the common fields, never rejects one (the SDK validates structuredContent against it
+ * after the call was charged, so a strict schema could lose a paid result).
+ */
+const OUTPUT_SCHEMA = z.looseObject({
+  tax_year: z.number().optional().describe("Fiscal year computed"),
+  rules_version: z.string().optional().describe("Version of the tax rules applied"),
+  disposals: z.array(z.looseObject({})).optional().describe("One row per FIFO-matched sale (EUR amounts, ECB rates, holding days)"),
+  totals: z.looseObject({}).optional().describe("Aggregated gains/losses in EUR"),
+  tax_estimate_eur: z.unknown().optional().describe("Estimated tax in EUR (orientative)"),
+  notes: z.array(z.unknown()).optional(),
+  sources: z.array(z.unknown()).optional().describe("Official sources for the rules"),
+  as_of: z.unknown().optional(),
+  disclaimer: z.unknown().optional(),
+});
+
 /** Stateless MCP: a fresh server + transport per request (fits Lambda). */
 export async function handleMcp(req: Request, deps: AppDeps, scope: DomainManifest[] | "all"): Promise<Response> {
   const settings = await deps.settings.get();
@@ -24,7 +40,8 @@ export async function handleMcp(req: Request, deps: AppDeps, scope: DomainManife
     isError: out.status >= 400,
     content: [{ type: "text" as const, text: JSON.stringify(out.body) }],
     // x402 MCP transport: PaymentRequired as structuredContent (error results skip output validation), settlement in _meta.
-    ...(out.structured ? { structuredContent: out.structured } : {}),
+    // Success: the body itself (MCP structured output). 402: x402 PaymentRequired. Other errors: text only.
+    ...(out.structured ? { structuredContent: out.structured } : out.status < 400 ? { structuredContent: out.body } : {}),
     ...(out.meta ? { _meta: out.meta } : {}),
   });
 
@@ -35,6 +52,7 @@ export async function handleMcp(req: Request, deps: AppDeps, scope: DomainManife
         ...(def.title ? { title: def.title } : {}),
         description: describeWithPrice(def, settings.paymentsEnabled ? price : 0),
         inputSchema: { ...def.input.shape, ...PAYMENT_ARGS },
+        outputSchema: OUTPUT_SCHEMA,
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
       async (args: Record<string, unknown>, extra: { _meta?: Record<string, unknown> }) => {

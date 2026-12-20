@@ -3,7 +3,7 @@
  * 2026-12-20 checks on gesetze-im-internet.de listed in docs/superpowers/plans/2026-12-20-tax-es-nl-de.md.
  * Orientative; not tax advice.
  */
-export const RULES_VERSION = "DE-2026.1";
+export const RULES_VERSION = "DE-2026.2";
 export const SUPPORTED_YEARS = [2024, 2025, 2026] as const;
 
 /** §32d(1) EStG Abgeltungsteuer. */

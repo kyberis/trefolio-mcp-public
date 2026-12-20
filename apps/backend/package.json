@@ -2,6 +2,15 @@
   "name": "@trefolio/backend",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@trefolio/platform": "*", "@trefolio/domain-sdk": "*", "@trefolio/orchestrator": "*" }
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cloudwatch": "^3.1194.0",
+    "@aws-sdk/client-lambda": "^3.1194.0",
+    "@aws-sdk/client-sns": "^3.1194.0",
+    "@trefolio/domain-sdk": "*",
+    "@trefolio/orchestrator": "*",
+    "@trefolio/platform": "*"
+  }
 }

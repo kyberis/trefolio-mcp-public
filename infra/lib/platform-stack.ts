@@ -43,6 +43,19 @@ export const RESTORE_WWW_AUTH_FN = `function handler(event) {
   return response;
 }`;
 
+/** Cost kill switch: throttles our Lambdas to zero. Undo with `aws lambda delete-function-concurrency --function-name <fn>`. */
+export const KILL_SWITCH_FN = `const { LambdaClient, PutFunctionConcurrencyCommand } = require("@aws-sdk/client-lambda");
+const names = (process.env.FUNCTION_NAMES || "").split(",").filter(Boolean);
+exports.handler = async () => {
+  const client = new LambdaClient({});
+  for (const name of names) await client.send(new PutFunctionConcurrencyCommand({ FunctionName: name, ReservedConcurrentExecutions: 0 }));
+  console.log(JSON.stringify({ killSwitch: "fired", functions: names }));
+  return { killed: names };
+};`;
+
+/** Monthly actual spend (USD) at which the kill switch takes the service down. */
+const KILL_AT_USD = 10;
+
 export class PlatformStack extends Stack {
   constructor(scope: Construct, id: string, p: PlatformProps) {
     super(scope, id, p);
@@ -122,6 +135,14 @@ export class PlatformStack extends Stack {
         treatMissingData: cw.TreatMissingData.NOT_BREACHING,
         alarmDescription: `${name}: 5+ Lambda errors in 5 minutes`,
       }).addAlarmAction(new cwActions.SnsAction(alarms));
+      const spike = name === "orchestrator" ? 3000 : 600;
+      new cw.Alarm(this, `${name}InvocationSpike`, {
+        metric: fn.metricInvocations({ period: Duration.minutes(5), statistic: "Sum" }),
+        threshold: spike,
+        evaluationPeriods: 1,
+        treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+        alarmDescription: `${name}: more than ${spike} invocations in 5 minutes (traffic spike, check costs)`,
+      }).addAlarmAction(new cwActions.SnsAction(alarms));
 
       const url = fn.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE, invokeMode: lambda.InvokeMode.BUFFERED });
       const dist = new cloudfront.Distribution(this, `${name}Cdn`, {
@@ -149,16 +170,46 @@ export class PlatformStack extends Stack {
         description: `Cloudflare: CNAME ${host} -> this value, DNS only (grey cloud), never proxied`,
       });
       new CfnOutput(this, `${name}FunctionUrl`, { value: url.url, description: `Direct ${name} URL: must answer 403 (only CloudFront has the origin secret)` });
+      return fn;
     };
-    site("orchestrator", mcpHost);
-    site("backend", backendHost);
+    const fns = [site("orchestrator", mcpHost), site("backend", backendHost)];
 
-    new budgets.CfnBudget(this, "Budget", {
-      budget: { budgetName: "trefolio-mcp-monthly", budgetType: "COST", timeUnit: "MONTHLY", budgetLimit: { amount: 5, unit: "USD" } },
-      notificationsWithSubscribers: [1, 5].map((threshold) => ({
-        notification: { notificationType: "ACTUAL", comparisonOperator: "GREATER_THAN", threshold, thresholdType: "ABSOLUTE_VALUE" },
-        subscribers: [{ subscriptionType: "EMAIL", address: p.alertEmail }],
-      })),
+    // Budgets are evaluated about once a day: this caps a runaway month, it is not real-time.
+    const killTopic = new sns.Topic(this, "CostKillSwitch");
+    killTopic.addToResourcePolicy(new iam.PolicyStatement({
+      principals: [new iam.ServicePrincipal("budgets.amazonaws.com")],
+      actions: ["sns:Publish"],
+      resources: [killTopic.topicArn],
+      conditions: { StringEquals: { "aws:SourceAccount": this.account } },
+    }));
+    const killLogs = new logs.LogGroup(this, "killSwitchLogs", { retention: logs.RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY });
+    const killFn = new lambda.Function(this, "killSwitchFn", {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      handler: "index.handler",
+      code: lambda.Code.fromInline(KILL_SWITCH_FN),
+      memorySize: 128,
+      timeout: Duration.seconds(30),
+      logGroup: killLogs,
+      environment: { FUNCTION_NAMES: fns.map((f) => f.functionName).join(",") },
     });
+    killFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:PutFunctionConcurrency"], resources: fns.map((f) => f.functionArn) }));
+    killTopic.addSubscription(new subs.LambdaSubscription(killFn));
+
+    const budget = new budgets.CfnBudget(this, "Budget", {
+      budget: { budgetName: "trefolio-mcp-monthly", budgetType: "COST", timeUnit: "MONTHLY", budgetLimit: { amount: 5, unit: "USD" } },
+      notificationsWithSubscribers: [
+        ...[1, 5].map((threshold) => ({
+          notification: { notificationType: "ACTUAL", comparisonOperator: "GREATER_THAN", threshold, thresholdType: "ABSOLUTE_VALUE" },
+          subscribers: [{ subscriptionType: "EMAIL", address: p.alertEmail }],
+        })),
+        {
+          notification: { notificationType: "ACTUAL", comparisonOperator: "GREATER_THAN", threshold: KILL_AT_USD, thresholdType: "ABSOLUTE_VALUE" },
+          subscribers: [{ subscriptionType: "EMAIL", address: p.alertEmail }, { subscriptionType: "SNS", address: killTopic.topicArn }],
+        },
+      ],
+    });
+    // Budgets validates the SNS topic policy at creation time.
+    budget.node.addDependency(killTopic);
   }
 }

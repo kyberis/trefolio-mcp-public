@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { buildApp } from "../lib/app.ts";
-import { RESTORE_WWW_AUTH_FN } from "../lib/platform-stack.ts";
+import { KILL_SWITCH_FN, RESTORE_WWW_AUTH_FN } from "../lib/platform-stack.ts";
 
 const ENV = { account: "123456789012", region: "eu-west-1" };
 
@@ -28,7 +28,7 @@ beforeAll(() => {
 });
 
 const resources = (tpl: Template) => Object.entries(tpl.toJSON().Resources as Record<string, { Type: string; Properties?: any }>);
-const ours = () => resources(t).filter(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.Handler === "index.handler" && r.Properties?.Runtime === "nodejs22.x");
+const ours = () => resources(t).filter(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.Handler === "index.handler" && r.Properties?.Runtime === "nodejs22.x" && !r.Properties?.Code?.ZipFile);
 
 describe("free-tier guardrails", () => {
   it("DynamoDB is provisioned 20/20 with TTL, retained and deletion-protected", () => {
@@ -60,12 +60,51 @@ describe("free-tier guardrails", () => {
   it("monthly budget alerts at 1 and 5 USD to the alert email", () => {
     const b = resources(t).find(([, r]) => r.Type === "AWS::Budgets::Budget")![1].Properties;
     expect(b.Budget.BudgetType).toBe("COST");
-    const thresholds = b.NotificationsWithSubscribers.map((n: any) => n.Notification.Threshold).sort();
-    expect(thresholds).toEqual([1, 5]);
-    for (const n of b.NotificationsWithSubscribers) {
-      expect(n.Notification.ThresholdType).toBe("ABSOLUTE_VALUE");
-      expect(n.Subscribers).toEqual([{ SubscriptionType: "EMAIL", Address: "ops@example.com" }]);
-    }
+    const alerts = b.NotificationsWithSubscribers.filter((n: any) => n.Notification.Threshold < 10);
+    expect(alerts.map((n: any) => n.Notification.Threshold).sort()).toEqual([1, 5]);
+    for (const n of b.NotificationsWithSubscribers) expect(n.Notification.ThresholdType).toBe("ABSOLUTE_VALUE");
+    for (const n of alerts) expect(n.Subscribers).toEqual([{ SubscriptionType: "EMAIL", Address: "ops@example.com" }]);
+  });
+});
+
+describe("cost kill switch", () => {
+  const killFn = () => resources(t).find(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.Code?.ZipFile?.includes("PutFunctionConcurrency"));
+  it("at 10 USD of actual monthly spend the budget emails and publishes to the kill-switch topic", () => {
+    const b = resources(t).find(([, r]) => r.Type === "AWS::Budgets::Budget")![1].Properties;
+    const kill = b.NotificationsWithSubscribers.find((n: any) => n.Notification.Threshold === 10);
+    expect(kill.Notification).toMatchObject({ NotificationType: "ACTUAL", ComparisonOperator: "GREATER_THAN" });
+    expect(kill.Subscribers.map((x: any) => x.SubscriptionType).sort()).toEqual(["EMAIL", "SNS"]);
+    const topics = resources(t).filter(([, r]) => r.Type === "AWS::SNS::TopicPolicy");
+    const doc = JSON.stringify(topics.map(([, r]) => r.Properties.PolicyDocument));
+    expect(doc).toContain("budgets.amazonaws.com");
+    expect(doc).toContain("aws:SourceAccount");
+  });
+  it("the kill-switch Lambda may only set concurrency on our two functions", () => {
+    const [id] = killFn()!;
+    const role = resources(t).find(([, r]) => r.Type === "AWS::Lambda::Function" && r === killFn()![1])![1].Properties.Role["Fn::GetAtt"][0];
+    const pols = resources(t).filter(([, r]) => r.Type === "AWS::IAM::Policy" && r.Properties.Roles.some((x: any) => x.Ref === role));
+    const stmts = pols.flatMap(([, r]) => r.Properties.PolicyDocument.Statement);
+    expect(stmts.map((s: any) => s.Action)).toEqual(["lambda:PutFunctionConcurrency"]);
+    const targets = JSON.stringify(stmts[0].Resource);
+    for (const [fid] of ours()) expect(targets).toContain(fid);
+    expect(id).toBeTruthy();
+    const subs = resources(t).filter(([, r]) => r.Type === "AWS::SNS::Subscription" && r.Properties.Protocol === "lambda");
+    expect(subs.length).toBe(1);
+  });
+  it("the kill-switch handler sets reserved concurrency 0 on every configured function", async () => {
+    const sent: any[] = [];
+    class PutFunctionConcurrencyCommand { constructor(public input: any) {} }
+    class LambdaClient { async send(c: any) { sent.push(c.input); } }
+    const fakeRequire = (m: string) => { expect(m).toBe("@aws-sdk/client-lambda"); return { LambdaClient, PutFunctionConcurrencyCommand }; };
+    const mod: any = { exports: {} };
+    new Function("require", "module", "exports", "process", KILL_SWITCH_FN)(fakeRequire, mod, mod.exports, { env: { FUNCTION_NAMES: "a,b" } });
+    await mod.exports.handler({});
+    expect(sent).toEqual([{ FunctionName: "a", ReservedConcurrentExecutions: 0 }, { FunctionName: "b", ReservedConcurrentExecutions: 0 }]);
+  });
+  it("invocation spikes alarm by email within minutes", () => {
+    const alarms = resources(t).filter(([, r]) => r.Type === "AWS::CloudWatch::Alarm" && r.Properties.MetricName === "Invocations");
+    expect(alarms.length).toBe(2);
+    for (const [, a] of alarms) { expect(a.Properties.Period).toBe(300); expect(a.Properties.AlarmActions.length).toBe(1); }
   });
 });
 

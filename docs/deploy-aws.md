@@ -137,6 +137,23 @@ AWS_PROFILE=trefolio ALERT_EMAIL=<email de alertas> npm run infra:deploy -- -c o
 
 El `originVersion` nuevo fuerza entornos Lambda nuevos, que leen el secreto nuevo. Sin él, las Lambdas ya calientes seguirían esperando el valor viejo y responderían 403 hasta reciclarse (puede tardar horas). Igual hay unos minutos de 403 mientras CloudFront propaga el cambio: rota en un horario tranquilo.
 
+## Corte por costo (kill switch)
+
+Si el gasto real del mes pasa **10 USD**, AWS Budgets publica en el topic `CostKillSwitch`. Una Lambda pone en 0 la concurrencia de las dos funciones y el servicio deja de responder (CloudFront devuelve errores, sin invocar Lambda). Llega un mail a la dirección de alertas.
+
+Budgets se evalúa más o menos una vez por día: es un tope para un mes desbocado, no un corte en tiempo real. Para eso están las alarmas `*InvocationSpike`, que avisan en minutos si hay más de 3000 invocaciones del orquestador (o 600 del backend) en 5 minutos.
+
+Para reactivar, una vez entendida la causa:
+
+```bash
+for f in $(aws cloudformation describe-stack-resources --profile trefolio --region eu-west-1 --stack-name TrefolioMcp \
+  --query "StackResources[?ResourceType=='AWS::Lambda::Function' && !contains(LogicalResourceId,'killSwitch') && !contains(LogicalResourceId,'CrossRegion')].PhysicalResourceId" --output text); do
+  aws lambda delete-function-concurrency --profile trefolio --region eu-west-1 --function-name "$f"
+done
+```
+
+El corte vuelve a dispararse si el gasto sigue por encima de 10 USD ese mes: subí `KILL_AT_USD` en `infra/lib/platform-stack.ts` y redesplegá si de verdad hace falta.
+
 ## Costos que pueden aparecer
 
 - **CloudFront, Lambda, DynamoDB provisionado (20/20) y SNS:** capa gratuita.

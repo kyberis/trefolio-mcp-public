@@ -17,7 +17,7 @@ export interface ConvertedDisposal {
 }
 
 export const round2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
-const days = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
 /** FIFO + ECB conversion of each leg at its own date. Unrounded values; callers round at output. */
 export async function computeDisposals(input: GainsInput, ecb: EcbClient, now: Date): Promise<ToolResult<ConvertedDisposal[]>> {
@@ -46,19 +46,33 @@ export async function computeDisposals(input: GainsInput, ecb: EcbClient, now: D
       out.push({
         asset: d.asset, buy_date: d.buy.date, sell_date: d.sell.date, quantity: d.quantity,
         cost_eur: cost, proceeds_eur: proceeds, gain_eur: proceeds - cost,
-        holding_days: days(d.buy.date, d.sell.date),
+        holding_days: daysBetween(d.buy.date, d.sell.date),
         buy_rate: { currency: d.buy.currency, ...br }, sell_rate: { currency: d.sell.currency, ...sr },
       });
     }
     return { ok: true, data: out };
   } catch (e) {
-    if (e instanceof EcbError) {
-      return e.kind === "no_rate"
-        ? { ok: false, error: "invalid_input", message: `${e.message}. Use an ISO 4217 currency published by the ECB.` }
-        : { ok: false, error: "upstream_unavailable", message: "ECB exchange rates are temporarily unavailable; you were not charged.", hint: "Retry in a few minutes." };
-    }
+    const f = ecbFailure(e);
+    if (f) return f;
     throw e;
   }
+}
+
+/** Maps ECB client errors to tool errors (unknown currency vs upstream down); undefined for anything else. */
+export function ecbFailure(e: unknown): { ok: false; error: "invalid_input" | "upstream_unavailable"; message: string; hint?: string } | undefined {
+  if (!(e instanceof EcbError)) return undefined;
+  return e.kind === "no_rate"
+    ? { ok: false, error: "invalid_input", message: `${e.message}. Use an ISO 4217 currency published by the ECB.` }
+    : { ok: false, error: "upstream_unavailable", message: "ECB exchange rates are temporarily unavailable; you were not charged.", hint: "Retry in a few minutes." };
+}
+
+/** Same day n calendar months later (negative n = earlier), clamped to the month's last day. */
+export function addMonths(date: string, n: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const total = y * 12 + (m - 1) + n;
+  const ny = Math.floor(total / 12), nm = total % 12;
+  const last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+  return `${String(ny).padStart(4, "0")}-${String(nm + 1).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
 }
 
 export function roundDisposal(d: ConvertedDisposal) {

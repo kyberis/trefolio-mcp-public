@@ -1,7 +1,6 @@
 import { defineDomain, defineTool, withMeta } from "@trefolio/domain-sdk";
 import { ECB_SOURCE, type EcbClient } from "@trefolio/data";
-import { GainsInput } from "./trade.ts";
-import { computeDisposals, round2, roundDisposal, type ConvertedDisposal } from "./compute.ts";
+import { GainsInput, computeDisposals, round2, roundDisposal, type ConvertedDisposal } from "@trefolio/tax-core";
 import { annexFor, isCryptoExempt, RATE, RULES_VERSION } from "./rules.ts";
 
 const RULES_SOURCE = { name: "CIRS (Codigo do IRS), arts. 10, 43 and 72", url: "https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/codigo-do-irs-indice.aspx" };

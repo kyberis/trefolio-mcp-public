@@ -6,7 +6,7 @@ import { systemTools } from "./system-tools.ts";
 
 const NAME = "com.trefolio/finance-tools";
 const TITLE = "Trefolio finance tools for agents";
-const SUMMARY = "Pay-per-call finance tools for AI agents, paid in sats over Lightning (L402) or prepaid credits. No signup, no API key.";
+const SUMMARY = "Pay-per-call finance tools for AI agents, paid in sats over Lightning (L402). No signup, no API key.";
 export const VERSION = "0.1.0";
 
 export function enabledTools(domains: DomainManifest[], s: Settings) {

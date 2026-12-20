@@ -1,0 +1,8 @@
+{
+  "app": "npx tsx bin/app.ts",
+  "context": {
+    "domain": "trefolio.com",
+    "region": "eu-west-1",
+    "ssmPrefix": "/trefolio-mcp/prod/"
+  }
+}

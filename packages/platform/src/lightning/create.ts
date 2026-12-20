@@ -6,10 +6,10 @@ import { LndNode } from "./lnd.ts";
 import { PhoenixdNode } from "./phoenixd.ts";
 import { FakeLightningNode } from "./fake.ts";
 
-export async function createLightningNode(c: Config["lightning"] & { phoenixdPassword?: string }): Promise<LightningNode> {
+export async function createLightningNode(c: Config["lightning"]): Promise<LightningNode> {
   if (c.backend === "fake") return new FakeLightningNode();
   if (c.backend === "phoenixd") {
-    return new PhoenixdNode({ url: c.url, password: c.phoenixdPassword ?? "", fetch: globalThis.fetch as FetchLike });
+    return new PhoenixdNode({ url: c.url, password: c.phoenixdPassword ?? "", fetch: globalThis.fetch as FetchLike, cfAccess: c.cfAccess });
   }
   const [macaroon, cert] = await Promise.all([readFile(c.macaroonPath!), readFile(c.tlsCertPath!)]);
   const dispatcher = new Agent({ connect: { ca: cert } });

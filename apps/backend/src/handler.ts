@@ -13,4 +13,4 @@ async function init() {
   return handle(createBackend({ stores, settings, domains, config, now: () => new Date() }));
 }
 
-export const handler = async (event: LambdaEvent, context: LambdaContext) => (await (ready ??= init()))(event, context);
+export const handler = async (event: LambdaEvent, context: LambdaContext) => (await (ready ??= init().catch((e) => { ready = undefined; throw e; })))(event, context);

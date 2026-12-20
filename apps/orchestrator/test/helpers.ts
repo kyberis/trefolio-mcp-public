@@ -15,7 +15,7 @@ export const config = {
   captureBodies: false,
 };
 
-export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<Settings>; now?: () => Date; toolTimeoutMs?: number; captureBodies?: boolean } = {}) {
+export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<Settings>; now?: () => Date; toolTimeoutMs?: number; captureBodies?: boolean; originVerify?: string } = {}) {
   const stores = new MemoryStores();
   const lightning = new FakeLightningNode();
   const domains = opts.domains ?? registryDomains;
@@ -23,7 +23,7 @@ export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<S
   let clock = opts.now ?? (() => new Date("2026-12-19T10:00:00Z"));
   const settings = new SettingsCache(stores, domains, { ttlMs: 0 });
   const ecb = createEcbClient({ fetch: fixtureFetch().fetch, cache: new MemoryCache() });
-  const app = createOrchestrator({ domains, stores, lightning, settings, config: { ...config, captureBodies: opts.captureBodies ?? false }, services: { ecb }, now: () => clock(), toolTimeoutMs: opts.toolTimeoutMs });
+  const app = createOrchestrator({ domains, stores, lightning, settings, config: { ...config, captureBodies: opts.captureBodies ?? false, originVerify: opts.originVerify }, services: { ecb }, now: () => clock(), toolTimeoutMs: opts.toolTimeoutMs });
   return { app, stores, lightning, setNow: (f: () => Date) => { clock = f; } };
 }
 

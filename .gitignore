@@ -5,3 +5,5 @@ coverage/
 docker/.env.local
 *.log
 .DS_Store
+host/.env
+infra/cdk.out

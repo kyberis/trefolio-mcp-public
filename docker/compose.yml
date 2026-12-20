@@ -81,6 +81,10 @@ services:
 
   caddy:
     image: caddy:2
+    env_file:
+      - path: .env.local.example
+      - path: .env.local
+        required: false
     ports: ["127.0.0.1:80:80", "127.0.0.1:443:443"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

@@ -84,6 +84,43 @@ describe("settings", () => {
   });
 });
 
+describe("payments page with USDC", () => {
+  it("shows sats and USDC totals and the method", async () => {
+    const { orch, backend } = setup();
+    await orch.stores.recordPayment({ at: "2026-12-19T09:00:00.000Z", paymentHash: "0xtx1", tool: "nl_box3", sats: 0, usdc: 0.03, method: "x402", client: "c1" });
+    await orch.stores.recordPayment({ at: "2026-12-19T09:30:00.000Z", paymentHash: "h2", tool: "pt_capital_gains", sats: 500, method: "l402", client: "c2" });
+    const { cookie } = await login(backend);
+    const html = await (await backend.request("/payments?month=2026-12", { headers: { cookie } })).text();
+    expect(html).toContain("500 sats");
+    expect(html).toContain("0.03 USDC");
+    expect(html).toContain("x402");
+    const csv = await (await backend.request("/payments.csv?month=2026-12", { headers: { cookie } })).text();
+    expect(csv.split("\n")[0]).toBe("at,payment_hash,tool,sats,usdc,method");
+  });
+});
+
+describe("x402 wallet setting", () => {
+  const base = { paymentsEnabled: "on", rateLimitPerMin: "60", invoiceExpirySec: "600", creditsMin: "1000", creditsMax: "50000",
+    ...Object.fromEntries(["pt_capital_gains", "pt_crypto_gains", "es_savings_gains", "nl_box3", "de_capital_gains"].flatMap((n) => [[`enabled.${n}`, "on"], [`price.${n}`, "500"], [`trial.${n}`, "0"]])) };
+  it("saves a Base address (trimmed) and the orchestrator starts offering USDC", async () => {
+    const { orch, backend } = setup();
+    const { cookie } = await login(backend);
+    expect(await (await backend.request("/settings", { headers: { cookie } })).text()).toContain('name="x402PayTo"');
+    const r = await post(backend, "/settings", cookie, { ...base, x402PayTo: "  0x209693Bc6afc0C5328bA36FaF03C514EF312287C " });
+    expect(r.status).toBe(302);
+    expect((await orch.stores.getSettings())!.x402PayTo).toBe("0x209693Bc6afc0C5328bA36FaF03C514EF312287C");
+  });
+  it("rejects anything that is not an EVM address, and empty turns USDC off", async () => {
+    const { orch, backend } = setup();
+    const { cookie } = await login(backend);
+    expect((await post(backend, "/settings", cookie, { ...base, x402PayTo: "bc1qnotanevmaddress" })).status).toBe(400);
+    expect((await post(backend, "/settings", cookie, { ...base, x402PayTo: "0x209693Bc6afc0C5328bA36FaF03C514EF31228" })).status).toBe(400);
+    expect(await orch.stores.getSettings()).toBeNull();
+    expect((await post(backend, "/settings", cookie, { ...base, x402PayTo: "" })).status).toBe(302);
+    expect((await orch.stores.getSettings())!.x402PayTo).toBe("");
+  });
+});
+
 describe("usage", () => {
   it("shows who uses the service and lets the operator block a client", async () => {
     const { orch, backend } = setup();
@@ -113,7 +150,7 @@ describe("usage", () => {
     const { cookie } = await login(backend);
     const r = await backend.request("/payments.csv?month=2026-12", { headers: { cookie } });
     expect(r.headers.get("content-type")).toContain("text/csv");
-    expect((await r.text()).split("\n").slice(0, 2)).toEqual(["at,payment_hash,tool,sats,method", "2026-12-19T09:00:00.000Z,ph,pt_capital_gains,500,l402"]);
+    expect((await r.text()).split("\n").slice(0, 2)).toEqual(["at,payment_hash,tool,sats,usdc,method", "2026-12-19T09:00:00.000Z,ph,pt_capital_gains,500,0,l402"]);
   });
   it("calls and payments pages render", async () => {
     const { backend } = setup();

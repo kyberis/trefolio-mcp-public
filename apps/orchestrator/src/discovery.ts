@@ -1,3 +1,4 @@
+import { usdcDecimal } from "./billing/x402.ts";
 import { z } from "zod";
 import type { DomainManifest } from "@trefolio/domain-sdk";
 import type { Settings } from "@trefolio/platform";
@@ -20,9 +21,12 @@ export function pricingDoc(domains: DomainManifest[], s: Settings, base: string)
     payment_methods: {
       l402: "Call without credentials to receive an invoice + macaroon (HTTP 402 or MCP payment_required), pay it, retry with l402 = macaroon (preimage optional: macaroon:preimage also works) or Authorization: L402 <macaroon>[:<preimage>].",
       credits: `buy_credits (${s.credits.minSats}-${s.credits.maxSats} sats), then credits_token or Authorization: Bearer <token>.`,
+      ...(s.x402PayTo ? { x402: "USDC on Base via x402 (v1 and v2, exact scheme): the 402 carries PAYMENT-REQUIRED (v2) and accepts (v1); retry with PAYMENT-SIGNATURE or X-PAYMENT (MCP: _meta[\"x402/payment\"]). Settled only if the tool succeeds." } : {}),
     },
     tools: enabledTools(domains, s).map(({ domain, def, price, trial }) => ({
-      name: def.name, price_sats: s.paymentsEnabled ? price : 0, summary: describeWithPrice(def, price).split("\n")[0],
+      name: def.name, price_sats: s.paymentsEnabled ? price : 0,
+      ...(s.x402PayTo && s.paymentsEnabled && price > 0 ? { price_usdc: usdcDecimal(price) } : {}),
+      summary: describeWithPrice(def, price).split("\n")[0],
       mcp_endpoint: `${base}${domain.endpoint}`, rest_endpoint: `${base}/v1/${def.name}`, free_trial_per_day: trial,
     })),
     free_tools: Object.keys(systemTools),

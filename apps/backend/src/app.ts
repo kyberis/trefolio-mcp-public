@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import type { DomainManifest } from "@trefolio/domain-sdk";
-import { originAllowed, viewerIp, type Config, type Settings, type SettingsCache, type Stores, type DayStats, type TrafficAgent, type CallEvent } from "@trefolio/platform";
+import { EVM_ADDRESS_RE, originAllowed, viewerIp, type Config, type Settings, type SettingsCache, type Stores, type DayStats, type TrafficAgent, type CallEvent } from "@trefolio/platform";
 import { clearSession, issueSession, passwordMatches, validSession } from "./auth.ts";
 import { html, layout, num } from "./views.ts";
 import { runChecks, type StatusCheck } from "./status.ts";
@@ -168,8 +168,10 @@ export function createBackend(deps: BackendDeps) {
       invoiceExpirySec: int("invoiceExpirySec"),
       credits: { minSats: int("creditsMin"), maxSats: int("creditsMax") },
       tools: {},
+      x402PayTo: String(form.x402PayTo ?? "").trim(),
     };
     const errors: string[] = [];
+    if (next.x402PayTo && !EVM_ADDRESS_RE.test(next.x402PayTo)) errors.push("Wallet USDC: tiene que ser una dirección 0x… de 40 caracteres hexadecimales (red Base), o vacío para apagar USDC.");
     if (!(next.rateLimitPerMin >= 1)) errors.push("Rate limit debe ser un entero ≥ 1.");
     if (!(next.invoiceExpirySec >= 60 && next.invoiceExpirySec <= 3600)) errors.push("Expiración de factura entre 60 y 3600 s.");
     if (!(next.credits.minSats >= 1 && next.credits.maxSats >= next.credits.minSats)) errors.push("Créditos: mínimo ≥ 1 y máximo ≥ mínimo.");
@@ -236,15 +238,16 @@ export function createBackend(deps: BackendDeps) {
     const month = c.req.query("month") ?? deps.now().toISOString().slice(0, 7);
     const pays = await deps.stores.listPayments(month, 1000);
     const total = pays.reduce((s, p) => s + p.sats, 0);
-    return c.html(layout("Pagos", html`<h2>Pagos de ${month} · ${num(total)} sats</h2>
+    const usdc = pays.reduce((s, p) => s + (p.usdc ?? 0), 0);
+    return c.html(layout("Pagos", html`<h2>Pagos de ${month} · ${num(total)} sats · ${usdc.toFixed(2)} USDC</h2>
       <form><input type="month" name="month" value="${month}"> <button>Ver</button> <a href="/payments.csv?month=${month}">Exportar CSV</a></form>
-      <table><tr><th>Fecha</th><th>Método</th><th>Herramienta</th><th class="num">Sats</th><th>Cliente</th><th>Payment hash</th></tr>
-      ${pays.map((p) => html`<tr><td>${p.at.slice(0, 19)}</td><td>${p.method}</td><td>${p.tool}</td><td class="num">${num(p.sats)}</td><td><code>${p.client}</code></td><td><code>${p.paymentHash}</code></td></tr>`)}</table>`));
+      <table><tr><th>Fecha</th><th>Método</th><th>Herramienta</th><th class="num">Sats</th><th class="num">USDC</th><th>Cliente</th><th>Payment hash</th></tr>
+      ${pays.map((p) => html`<tr><td>${p.at.slice(0, 19)}</td><td>${p.method}</td><td>${p.tool}</td><td class="num">${num(p.sats)}</td><td class="num">${p.usdc ? p.usdc.toFixed(2) : ""}</td><td><code>${p.client}</code></td><td><code>${p.paymentHash}</code></td></tr>`)}</table>`));
   });
   app.get("/payments.csv", async (c) => {
     const month = c.req.query("month") ?? deps.now().toISOString().slice(0, 7);
     const pays = await deps.stores.listPayments(month, 100000);
-    const csv = ["at,payment_hash,tool,sats,method", ...pays.map((p) => [p.at, p.paymentHash, p.tool, p.sats, p.method].join(","))].join("\n");
+    const csv = ["at,payment_hash,tool,sats,usdc,method", ...pays.map((p) => [p.at, p.paymentHash, p.tool, p.sats, p.usdc ?? 0, p.method].join(","))].join("\n");
     return c.body(csv, 200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="trefolio-mcp-payments-${month}.csv"` });
   });
 
@@ -301,6 +304,10 @@ function settingsForm(s: Settings, domains: DomainManifest[], saved: boolean, er
         <label>Expiración de factura (s) <input type="number" name="invoiceExpirySec" min="60" max="3600" value="${s.invoiceExpirySec}"></label><br>
         <label>Créditos mínimo (sats) <input type="number" name="creditsMin" min="1" value="${s.credits.minSats}"></label>
         <label>Créditos máximo (sats) <input type="number" name="creditsMax" min="1" value="${s.credits.maxSats}"></label>
+      </fieldset>
+      <fieldset><legend>Cobro en USDC (x402, red Base)</legend>
+        <label>Dirección que recibe los pagos <input name="x402PayTo" size="46" placeholder="0x… (vacío = USDC apagado)" value="${s.x402PayTo}"></label>
+        <p class="muted">Copiala desde Trezor Suite (cuenta Ethereum; en Base es la misma dirección). Verificá los primeros y últimos 6 caracteres. Se aplica en ≤ 15 s. Precio en USDC = sats × 0,0001 (500 sats → 0,05 USDC).</p>
       </fieldset>
       <fieldset><legend>Herramientas</legend>
         <table><tr><th>Herramienta</th><th>Dominio</th><th>Activa</th><th>Precio (sats)</th><th>Prueba gratis por IP y día</th></tr>

@@ -50,7 +50,7 @@ describe.each(impls)("Stores contract (%s)", (_name, make) => {
 
   it("round-trips settings", async () => {
     expect(await s.getSettings()).toBeNull();
-    const st = { paymentsEnabled: true, rateLimitPerMin: 10, invoiceExpirySec: 600, credits: { minSats: 1000, maxSats: 5000 }, tools: { a: { enabled: false, priceSats: 7, trialPerIpPerDay: 1 } } };
+    const st = { paymentsEnabled: true, rateLimitPerMin: 10, invoiceExpirySec: 600, credits: { minSats: 1000, maxSats: 5000 }, tools: { a: { enabled: false, priceSats: 7, trialPerIpPerDay: 1 } }, x402PayTo: "0x209693Bc6afc0C5328bA36FaF03C514EF312287C" };
     await s.putSettings(st);
     expect(await s.getSettings()).toEqual(st);
   });

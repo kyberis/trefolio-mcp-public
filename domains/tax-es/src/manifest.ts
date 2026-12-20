@@ -50,6 +50,7 @@ function applySwaps(trades: EurTrade[], raw: z.infer<typeof EsTrade>[]): string 
 
 export const esSavingsGains = defineTool({
   name: "es_savings_gains",
+  example: { tax_year: 2025, trades: [{ date: "2024-02-12", side: "buy", asset: "IWDA", quantity: 50, price: 85, currency: "EUR", kind: "security" }, { date: "2025-05-06", side: "sell", asset: "IWDA", quantity: 50, price: 99, currency: "EUR", kind: "security" }] },
   title: "Spain IRPF savings gains (stocks, ETFs, crypto)",
   priceSats: 500,
   description:

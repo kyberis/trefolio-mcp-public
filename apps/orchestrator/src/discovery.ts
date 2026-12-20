@@ -132,6 +132,7 @@ export function llmsTxt(domains: DomainManifest[], s: Settings, base: string) {
     "## Tools",
     ...tools.map(({ def, price }) => `- ${def.name} (${s.paymentsEnabled ? `${price} sats` : "free"}): ${describeWithPrice(def, price).split("\n")[0]}`),
     "- get_pricing (free): current prices as JSON.",
+    "- get_example (free): runs any paid tool on a fixed sample and returns the real output, so you can check it before paying.",
     "- buy_credits (free): Lightning invoice + prepaid credits token.",
     "- get_balance (free): remaining credits.",
     "",

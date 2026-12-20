@@ -138,7 +138,7 @@ export async function executeCall(input: CallInput, deps: AppDeps): Promise<Call
       return finish(err(400, "invalid_input", parsed.error.message));
     }
     const r = await system.run(parsed.data as never, deps);
-    outcome = r.status < 400 ? "free" : "error";
+    outcome = r.status >= 400 ? "error" : input.tool === "get_example" ? "example" : "free";
     return finish(r);
   }
 
@@ -213,7 +213,7 @@ export async function executeCall(input: CallInput, deps: AppDeps): Promise<Call
         return finish({
           status: 402,
           headers: { "WWW-Authenticate": `L402 macaroon="${macaroon}", invoice="${inv.bolt11}"` },
-          body: { error: "payment_required", price_sats: price, invoice: inv.bolt11, lightning_uri: `lightning:${inv.bolt11}`, macaroon, expires_in: settings.invoiceExpirySec, how_to_pay: HOW_TO_PAY, alternative: "For several calls, buy prepaid credits once with buy_credits and pass credits_token." },
+          body: { error: "payment_required", price_sats: price, invoice: inv.bolt11, lightning_uri: `lightning:${inv.bolt11}`, macaroon, expires_in: settings.invoiceExpirySec, how_to_pay: HOW_TO_PAY, alternative: "For several calls, buy prepaid credits once with buy_credits and pass credits_token.", preview: `Free: get_example with tool=${input.tool} shows the full output for a sample input.` },
         });
       }
     }

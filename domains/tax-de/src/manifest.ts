@@ -27,6 +27,7 @@ const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
 
 export const deCapitalGains = defineTool({
   name: "de_capital_gains",
+  example: { tax_year: 2025, trades: [{ date: "2024-04-02", side: "buy", asset: "SAP", quantity: 10, price: 170, currency: "EUR", kind: "share" }, { date: "2025-07-01", side: "sell", asset: "SAP", quantity: 10, price: 250, currency: "EUR", kind: "share" }] },
   title: "Germany capital gains tax (stocks, funds, crypto)",
   priceSats: 500,
   description:

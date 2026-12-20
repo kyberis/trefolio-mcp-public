@@ -255,7 +255,7 @@ function funnelOf(agents: TrafficAgent[], calls: CallEvent[]) {
   }
   for (const c of calls) {
     const f = get(c.userAgent);
-    if (c.tool !== "get_pricing" && c.tool !== "get_balance") f.stages.call = true;
+    if (!["get_pricing", "get_balance", "get_example", "buy_credits"].includes(c.tool)) f.stages.call = true;
     if (c.outcome === "challenge") f.stages.challenge = true;
     if (c.outcome === "paid" || c.outcome === "credits") f.stages.paid = true;
   }

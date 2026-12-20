@@ -2,6 +2,7 @@ import { z } from "zod";
 import { newCreditsToken } from "@trefolio/platform";
 import type { AppDeps } from "./deps.ts";
 import { pricingDoc } from "./discovery.ts";
+import { toolIndex } from "./deps.ts";
 import { logPayment } from "./billing/payment-log.ts";
 
 export type SystemResult = { status: number; body: Record<string, unknown> };
@@ -34,6 +35,24 @@ export const systemTools = {
       const token = newCreditsToken();
       await deps.stores.createCredits(token, inv.paymentHash, args.amount_sats);
       return { status: 200, body: { invoice: inv.bolt11, credits_token: token, amount_sats: args.amount_sats, expires_in: s.invoiceExpirySec, next_step: "Pay the invoice, then call get_balance or any paid tool with credits_token." } };
+    },
+  },
+  get_example: {
+    description:
+      "Runs a paid tool on its fixed sample input and returns the real output, so you can see exactly what you get before paying. Free. " +
+      "Only the sample is computed: to calculate your own trades call the tool itself.",
+    input: z.object({ tool: z.string().describe("Paid tool name, e.g. pt_capital_gains") }),
+    async run(args: { tool: string }, deps: AppDeps): Promise<SystemResult> {
+      const t = toolIndex(deps.domains).get(args.tool);
+      if (!t || !t.def.example) return { status: 404, body: { error: "unknown_tool", message: `No paid tool named ${args.tool} with an example. Call get_pricing for the list.` } };
+      const input = t.def.input.parse(t.def.example);
+      const r = await withTimeout(t.def.handler(input, { now: deps.now, services: deps.services }), 25000);
+      if (!r.ok) return { status: 503, body: { error: "upstream_unavailable", message: "The example could not be computed right now; try again later." } };
+      const price = (await deps.settings.get()).tools[args.tool]?.priceSats ?? t.def.priceSats;
+      return {
+        status: 200,
+        body: { example: true, tool: args.tool, input: t.def.example as Record<string, unknown>, output: r.data as Record<string, unknown>, note: `Sample input only. Call ${args.tool} with your own data (${price} sats via L402 or prepaid credits).` },
+      };
     },
   },
   get_balance: {

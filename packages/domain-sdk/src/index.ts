@@ -28,6 +28,8 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   title?: string;
   priceSats: number;
   description: string;
+  /** Fixed sample input served free by get_example (must pass `input`). */
+  example?: z.input<S>;
   input: S;
   handler: (input: z.infer<S>, ctx: DomainContext) => Promise<ToolResult>;
 }

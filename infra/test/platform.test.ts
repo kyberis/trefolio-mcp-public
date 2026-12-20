@@ -101,6 +101,20 @@ describe("payment email per payment", () => {
   });
 });
 
+describe("backend status page permissions", () => {
+  it("backend may only read concurrency, alarm states and the alerts topic subscriptions, scoped to this stack", () => {
+    const back = resources(t).find(([id, r]) => r.Type === "AWS::Lambda::Function" && id.startsWith("backendFn"))![1].Properties;
+    expect(back.Environment.Variables.ORCHESTRATOR_FN).toBeDefined();
+    expect(back.Environment.Variables.ALARMS_TOPIC_ARN).toBeDefined();
+    const sts = resources(t).filter(([id, r]) => r.Type === "AWS::IAM::Policy" && id.startsWith("backendFn")).flatMap(([, r]) => r.Properties.PolicyDocument.Statement);
+    const by = (a: string) => sts.find((st: any) => [st.Action].flat().includes(a));
+    expect(JSON.stringify(by("lambda:GetFunctionConcurrency").Resource)).toContain("orchestratorFn");
+    expect(JSON.stringify(by("cloudwatch:DescribeAlarms").Resource)).toContain(":alarm:TrefolioMcp-*");
+    expect(JSON.stringify(by("sns:ListSubscriptionsByTopic").Resource)).toContain("Alarms");
+    for (const st of sts) expect(st.Resource).not.toBe("*");
+  });
+});
+
 describe("cost kill switch", () => {
   const killFn = () => resources(t).find(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.Code?.ZipFile?.includes("PutFunctionConcurrency"));
   it("at 10 USD of actual monthly spend the budget emails and publishes to the kill-switch topic", () => {

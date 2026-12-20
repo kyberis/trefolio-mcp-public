@@ -1,4 +1,4 @@
-import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as budgets from "aws-cdk-lib/aws-budgets";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
@@ -179,6 +179,16 @@ export class PlatformStack extends Stack {
       return fn;
     };
     const fns = [site("orchestrator", mcpHost), site("backend", backendHost)];
+    // Backend /status page: read-only checks, scoped to this stack (own function name comes from AWS_LAMBDA_FUNCTION_NAME).
+    const [orchFn, backFn] = fns;
+    backFn.addEnvironment("ORCHESTRATOR_FN", orchFn.functionName);
+    backFn.addEnvironment("ALARMS_TOPIC_ARN", alarms.topicArn);
+    backFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:GetFunctionConcurrency"], resources: [
+      // Own ARN by name pattern: referencing backFn.functionArn in its own policy is a dependency cycle.
+      orchFn.functionArn, this.formatArn({ service: "lambda", resource: "function", resourceName: `${this.stackName}-backendFn*`, arnFormat: ArnFormat.COLON_RESOURCE_NAME }),
+    ] }));
+    backFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["cloudwatch:DescribeAlarms"], resources: [this.formatArn({ service: "cloudwatch", resource: "alarm", resourceName: `${this.stackName}-*`, arnFormat: ArnFormat.COLON_RESOURCE_NAME })] }));
+    backFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["sns:ListSubscriptionsByTopic"], resources: [alarms.topicArn] }));
 
     // Budgets are evaluated about once a day: this caps a runaway month, it is not real-time.
     const killTopic = new sns.Topic(this, "CostKillSwitch");

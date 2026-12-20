@@ -4,6 +4,7 @@ import type { DomainManifest } from "@trefolio/domain-sdk";
 import { originAllowed, viewerIp, type Config, type Settings, type SettingsCache, type Stores, type DayStats, type TrafficAgent, type CallEvent } from "@trefolio/platform";
 import { clearSession, issueSession, passwordMatches, validSession } from "./auth.ts";
 import { html, layout, num } from "./views.ts";
+import { runChecks, type StatusCheck } from "./status.ts";
 
 export interface BackendDeps {
   stores: Stores;
@@ -11,6 +12,8 @@ export interface BackendDeps {
   domains: DomainManifest[];
   config: Config;
   now: () => Date;
+  /** Health checks for /status (built in the Lambda handler with real clients). */
+  status?: StatusCheck[];
 }
 
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
@@ -140,6 +143,18 @@ export function createBackend(deps: BackendDeps) {
       <table><tr><th>User-Agent</th><th class="num">Pedidos</th><th>Primero</th><th>Último</th><th>Rutas</th></tr>
       ${agents.map((a) => html`<tr><td>${a.userAgent || "(vacío)"}</td><td class="num">${num(a.requests)}</td><td>${a.firstSeen.slice(11, 19)}</td><td>${a.lastSeen.slice(11, 19)}</td><td><code>${[...a.routes].sort().join(", ")}</code></td></tr>`)}</table>
     `));
+  });
+
+  app.get("/status", async (c) => {
+    const rows = await runChecks(deps.status ?? []);
+    const bad = rows.filter((r) => r.state !== "ok").length;
+    const icon = { ok: "✅", warn: "⚠️", fail: "❌" } as const;
+    return c.html(layout("Estado", html`
+      <h2>Estado del servicio · ${bad ? html`<span class="err">${bad} con problemas</span>` : "todo funcionando"}</h2>
+      <p class="muted">Chequeos en vivo al abrir esta página (${deps.now().toISOString().slice(0, 19)} UTC).</p>
+      <table><tr><th></th><th>Componente</th><th>Detalle</th><th class="num">ms</th></tr>
+      ${rows.map((r) => html`<tr><td>${icon[r.state]}</td><td>${r.name}</td><td>${r.detail}</td><td class="num">${num(r.ms)}</td></tr>`)}</table>
+      <p class="muted">La prueba gratis por IP y día se ajusta en Configuración (hoy en 0).</p>`));
   });
 
   app.get("/settings", async (c) => c.html(layout("Configuración", settingsForm(await deps.settings.get(), deps.domains, c.req.query("saved") === "1"))));

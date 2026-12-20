@@ -49,6 +49,36 @@ export interface DayStats {
   byTool: Record<string, { calls: number; paidCalls: number; sats: number }>;
 }
 
+/** One HTTP request to the public MCP host. Only a fixed route label is kept, never inputs. */
+export interface HitEvent {
+  at: string;
+  /** Fixed vocabulary: mcp:<json-rpc method>, rest:<tool>, doc:<file>, other. */
+  route: string;
+  status: number;
+  /** Salted IP hash (same ids as calls). */
+  client: string;
+  userAgent: string;
+}
+
+export interface TrafficDay {
+  day: string;
+  requests: number;
+  /** Distinct client ids that day; stops counting at TRAFFIC_UNIQUE_CAP. */
+  uniqueClients: number;
+  routes: Record<string, number>;
+  statuses: Record<string, number>;
+}
+
+export interface TrafficAgent {
+  userAgent: string;
+  requests: number;
+  firstSeen: string;
+  lastSeen: string;
+  routes: string[];
+}
+
+export const TRAFFIC_UNIQUE_CAP = 5000;
+
 /** Captured request/response of one call. Local debugging only (never in prod). */
 export interface CallBody { request: unknown; response: unknown }
 
@@ -77,6 +107,10 @@ export interface Stores {
   listClientCalls(client: string, limit: number): Promise<CallEvent[]>;
   listPayments(month: string, limit: number): Promise<PaymentEvent[]>;
   stats(fromDay: string, toDay: string): Promise<DayStats[]>;
+  recordHit(e: HitEvent): Promise<void>;
+  traffic(fromDay: string, toDay: string): Promise<TrafficDay[]>;
+  /** User agents seen that day, most requests first. */
+  trafficAgents(day: string): Promise<TrafficAgent[]>;
 }
 
 export function newCreditsToken(): string {

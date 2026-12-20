@@ -4,8 +4,9 @@ import {
   type QueryCommandInput,
 } from "@aws-sdk/lib-dynamodb";
 import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
-import type { CallBody, CallEvent, ClientRecord, CreditsState, DayStats, Outcome, PaymentEvent, Stores } from "./types.ts";
-import { newCreditsToken, PAID_OUTCOMES } from "./types.ts";
+import type { CallBody, CallEvent, ClientRecord, CreditsState, DayStats, HitEvent, Outcome, PaymentEvent, Stores, TrafficDay } from "./types.ts";
+import { newCreditsToken, PAID_OUTCOMES, TRAFFIC_UNIQUE_CAP } from "./types.ts";
+import { byRequests } from "./memory.ts";
 import type { Settings } from "../settings.ts";
 
 export type DynamoOpts = { table: string; endpoint?: string; region?: string };
@@ -260,5 +261,76 @@ export class DynamoStores implements Stores {
       }
       return d;
     });
+  }
+
+  async recordHit(e: HitEvent) {
+    const day = e.at.slice(0, 10);
+    const ttl = epoch(CALL_TTL_SEC);
+    const sc = `${Math.floor(e.status / 100)}xx`;
+    const counters = {
+      UpdateExpression: "ADD requests :one, #r :one, #s :one SET #ttl = if_not_exists(#ttl, :ttl)",
+      ExpressionAttributeNames: { "#r": `r:${e.route}`, "#s": `s:${sc}`, "#ttl": "ttl" } as Record<string, string>,
+      ExpressionAttributeValues: { ":one": 1, ":ttl": ttl } as Record<string, unknown>,
+    };
+    const dayKey = { TableName: this.table, Key: { pk: "TRAFFIC", sk: day } };
+    const withClient = async () => {
+      try {
+        await this.doc.send(new UpdateCommand({
+          ...dayKey,
+          UpdateExpression: "ADD clients :c, requests :one, #r :one, #s :one SET #ttl = if_not_exists(#ttl, :ttl)",
+          ConditionExpression: "attribute_not_exists(clients) OR size(clients) < :cap",
+          ExpressionAttributeNames: counters.ExpressionAttributeNames,
+          ExpressionAttributeValues: { ...counters.ExpressionAttributeValues, ":c": new Set([e.client]), ":cap": TRAFFIC_UNIQUE_CAP },
+        }));
+      } catch (err) {
+        if (!isCondFail(err)) throw err;
+        await this.doc.send(new UpdateCommand({ ...dayKey, ...counters }));
+      }
+    };
+    const ua = e.userAgent.slice(0, 200);
+    await Promise.all([
+      withClient(),
+      this.doc.send(new UpdateCommand({
+        TableName: this.table, Key: { pk: `TRAFFIC#${day}`, sk: ua },
+        UpdateExpression: "ADD requests :one, routes :r SET firstSeen = if_not_exists(firstSeen, :at), lastSeen = :at, #ttl = if_not_exists(#ttl, :ttl)",
+        ConditionExpression: "attribute_not_exists(lastSeen) OR lastSeen <= :at",
+        ExpressionAttributeNames: { "#ttl": "ttl" },
+        ExpressionAttributeValues: { ":one": 1, ":r": new Set([e.route]), ":at": e.at, ":ttl": ttl },
+      })).catch(async (err) => {
+        if (!isCondFail(err)) throw err;
+        // An older hit arrived late: count it, keep the newer lastSeen, move firstSeen back if needed.
+        await this.doc.send(new UpdateCommand({
+          TableName: this.table, Key: { pk: `TRAFFIC#${day}`, sk: ua },
+          UpdateExpression: "ADD requests :one, routes :r SET firstSeen = :at",
+          ConditionExpression: "firstSeen > :at",
+          ExpressionAttributeValues: { ":one": 1, ":r": new Set([e.route]), ":at": e.at },
+        })).catch(async (err2) => {
+          if (!isCondFail(err2)) throw err2;
+          await this.doc.send(new UpdateCommand({
+            TableName: this.table, Key: { pk: `TRAFFIC#${day}`, sk: ua },
+            UpdateExpression: "ADD requests :one, routes :r",
+            ExpressionAttributeValues: { ":one": 1, ":r": new Set([e.route]) },
+          }));
+        });
+      }),
+    ]);
+  }
+  async traffic(from: string, to: string): Promise<TrafficDay[]> {
+    const items = await this.queryAll({ KeyConditionExpression: "pk = :p AND sk BETWEEN :a AND :b", ExpressionAttributeValues: { ":p": "TRAFFIC", ":a": from, ":b": to } });
+    return items.map((i) => {
+      const d: TrafficDay = { day: String(i.sk), requests: Number(i.requests ?? 0), uniqueClients: i.clients instanceof Set ? i.clients.size : 0, routes: {}, statuses: {} };
+      for (const [k, v] of Object.entries(i)) {
+        if (k.startsWith("r:")) d.routes[k.slice(2)] = Number(v);
+        else if (k.startsWith("s:")) d.statuses[k.slice(2)] = Number(v);
+      }
+      return d;
+    });
+  }
+  async trafficAgents(day: string) {
+    const items = await this.queryAll({ KeyConditionExpression: "pk = :p", ExpressionAttributeValues: { ":p": `TRAFFIC#${day}` } });
+    return items.map((i) => ({
+      userAgent: String(i.sk), requests: Number(i.requests ?? 0), firstSeen: String(i.firstSeen ?? ""), lastSeen: String(i.lastSeen ?? ""),
+      routes: i.routes instanceof Set ? [...i.routes].map(String) : [],
+    })).sort(byRequests);
   }
 }

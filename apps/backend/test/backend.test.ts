@@ -122,6 +122,24 @@ describe("usage", () => {
   });
 });
 
+describe("traffic", () => {
+  it("shows who reached the MCP host by day, route and user agent", async () => {
+    const { orch, backend } = setup();
+    await orch.app.request("/llms.txt", { headers: { "x-forwarded-for": "10.0.0.7", "user-agent": "GPTBot/1.0 <script>" } });
+    await orch.app.request("/mcp", { method: "POST", headers: { "x-forwarded-for": "10.0.0.8", "user-agent": "claude-code/2.1", "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+    const { cookie } = await login(backend);
+    const html = await (await backend.request("/traffic", { headers: { cookie } })).text();
+    expect(html).toContain("2026-12-19");
+    expect(html).toContain("mcp:tools/list");
+    expect(html).toContain("claude-code/2.1");
+    expect(html).toContain("GPTBot/1.0 &lt;script&gt;");
+    expect(html).not.toContain("<script>");
+    const home = await (await backend.request("/", { headers: { cookie } })).text();
+    expect(home).toMatch(/Visitas al MCP/);
+    expect(home).toContain('href="/traffic"');
+  });
+});
+
 describe("call detail (local capture)", () => {
   it("shows request and response JSON, escaped, linked from /calls", async () => {
     const orch = makeApp({ captureBodies: true });

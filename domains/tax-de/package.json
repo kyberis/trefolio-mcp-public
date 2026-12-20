@@ -1,0 +1,7 @@
+{
+  "name": "@trefolio/domain-tax-de",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@trefolio/domain-sdk": "*", "@trefolio/data": "*", "@trefolio/tax-core": "*" }
+}

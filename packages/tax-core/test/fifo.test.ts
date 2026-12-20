@@ -36,3 +36,22 @@ describe("addMonths", () => {
     expect(addMonths("2025-01-15", -2)).toBe("2024-11-15");
   });
 });
+
+import { openLots } from "../src/fifo.ts";
+describe("openLots", () => {
+  it("returns what FIFO leaves unsold, oldest first, per asset", () => {
+    const r = openLots([
+      { date: "2025-02-01", side: "buy", asset: "A", quantity: 2, price: 10, currency: "USD", fees: 2 },
+      { date: "2025-01-01", side: "buy", asset: "A", quantity: 1, price: 5, currency: "USD" },
+      { date: "2025-03-01", side: "sell", asset: "A", quantity: 2, price: 20, currency: "USD" },
+      { date: "2025-01-05", side: "buy", asset: "B", quantity: 3, price: 1, currency: "EUR" },
+    ]);
+    expect(r).toEqual([
+      { asset: "A", date: "2025-02-01", quantity: 1, unit_cost: 11, currency: "USD" },
+      { asset: "B", date: "2025-01-05", quantity: 3, unit_cost: 1, currency: "EUR" },
+    ]);
+  });
+  it("reports an oversold asset", () => {
+    expect(openLots([{ date: "2025-01-01", side: "sell", asset: "A", quantity: 1, price: 1, currency: "EUR" }])).toEqual({ error: "insufficient_lots", asset: "A", sell_date: "2025-01-01" });
+  });
+});

@@ -5,6 +5,7 @@ import { toolIndex } from "../deps.ts";
 import { clientIp, ipClientId, tokenClientId } from "../ids.ts";
 import { activate, systemTools, withTimeout, type SystemToolName } from "../system-tools.ts";
 import { notePayment } from "./payment-log.ts";
+import { CLIENT_ERRORS, preflight } from "./preflight.ts";
 import { canonicalArgsHash, mintMacaroon, preimageMatches, verifyMacaroon } from "./macaroon.ts";
 import { checkPayment, decodeHeader, DEFAULT_FACILITATOR_URL, encodeHeader, HttpFacilitator, paymentRequiredV2, requirementsV1, usdcDecimal, type CheckedPayment, type Facilitator, type Offer, type X402Payment } from "./x402.ts";
 
@@ -35,7 +36,6 @@ type Charge = { kind: "free" } | { kind: "trial"; remaining: number } | { kind: 
 const HOW_TO_PAY =
   "Pay the Lightning invoice, then call this tool again with the same arguments plus l402 = macaroon (or macaroon:preimage; the preimage is optional). " +
   "No wallet? Show this invoice to your user: any Lightning wallet can pay it (scan lightning_uri as a QR code). The invoice expires in expires_in seconds.";
-const CLIENT_ERRORS = new Set(["invalid_input", "insufficient_lots", "not_covered"]);
 const TOKEN_RE = /^tfc_[0-9a-f]{64}$/;
 /** A paid but expired macaroon is refunded as credits for 7 days; preimages are remembered longer than that. */
 const LATE_REFUND_WINDOW_SEC = 7 * 86400;
@@ -265,6 +265,12 @@ export async function executeCall(input: CallInput, deps: AppDeps): Promise<Call
       if (used <= trial) {
         charge = { kind: "trial", remaining: trial - used };
       } else {
+        // Never ask for money for a call the engine would reject: same check, free, before the invoice.
+        const pre = await preflight(def, parsed.data, deps);
+        if (pre.kind === "rejected") {
+          outcome = pre.error === "not_covered" ? "not_covered" : "invalid";
+          return finish(err(pre.error === "not_covered" ? 404 : 400, pre.error, pre.message, { hint: `${pre.hint ? `${pre.hint} ` : ""}Checked before payment: you were not charged.` }));
+        }
         let inv;
         try {
           inv = await withTimeout(deps.lightning.createInvoice(price, `trefolio ${input.tool}`, settings.invoiceExpirySec), 3000);

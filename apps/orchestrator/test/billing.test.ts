@@ -88,14 +88,31 @@ describe("L402 over REST", () => {
     }
   });
   it("a domain error after payment (insufficient_lots) is refunded as credits", async () => {
+    const tool = domains[0].tools.find((t) => t.name === "pt_capital_gains")!;
+    const handler = tool.handler;
     const { app, lightning, stores } = makeApp();
-    const args = { tax_year: 2025, trades: [{ date: "2025-09-01", side: "sell", asset: "X", quantity: 1, price: 1, currency: "EUR" }] };
-    const c = await rest(app, "pt_capital_gains", args);
+    const c = await rest(app, "pt_capital_gains", capitalGainsArgs);
     const { macaroon } = parseChallenge(c.res);
-    const r = await rest(app, "pt_capital_gains", args, { authorization: `L402 ${macaroon}:${lightning.pay(hashOf(macaroon))}` });
+    // The pre-payment check passed; the engine only fails at paid time (e.g. an upstream change in between).
+    tool.handler = async () => ({ ok: false, error: "insufficient_lots", message: "Sell of X on 2025-09-01 exceeds holdings" });
+    try {
+      const r = await rest(app, "pt_capital_gains", capitalGainsArgs, { authorization: `L402 ${macaroon}:${lightning.pay(hashOf(macaroon))}` });
+      expect(r.res.status).toBe(400);
+      expect(r.body.error).toBe("insufficient_lots");
+      expect(await stores.balance(r.body.refund_credits_token)).toBe(500);
+    } finally {
+      tool.handler = handler;
+    }
+  });
+  it("an input the engine rejects is refused before any invoice, free", async () => {
+    const { app, stores } = makeApp();
+    const args = { tax_year: 2025, trades: [{ date: "2025-09-01", side: "sell", asset: "X", quantity: 1, price: 1, currency: "EUR" }] };
+    const r = await rest(app, "pt_capital_gains", args);
     expect(r.res.status).toBe(400);
-    expect(r.body.error).toBe("insufficient_lots");
-    expect(await stores.balance(r.body.refund_credits_token)).toBe(500);
+    expect(r.body).toMatchObject({ error: "insufficient_lots", hint: expect.stringMatching(/not charged/) });
+    expect(r.res.headers.get("www-authenticate")).toBeNull();
+    const calls = await stores.listCalls("2026-12-19", 10);
+    expect(calls[0]).toMatchObject({ outcome: "invalid", sats: 0 });
   });
   it("payments_unavailable when the node is down, free tools keep working", async () => {
     const { app, lightning } = makeApp();

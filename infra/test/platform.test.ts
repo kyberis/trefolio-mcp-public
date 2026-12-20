@@ -72,6 +72,20 @@ describe("free-tier guardrails", () => {
   });
 });
 
+describe("payment alert", () => {
+  it("turns the orchestrator's payment log line into a metric and emails on the first one", () => {
+    const filters = resources(t).filter(([, r]) => r.Type === "AWS::Logs::MetricFilter");
+    expect(filters).toHaveLength(1);
+    const f = filters[0][1].Properties;
+    expect(f.FilterPattern).toBe('{ $.event = "payment" }');
+    expect(JSON.stringify(f.LogGroupName)).toContain("orchestratorLogs");
+    expect(f.MetricTransformations[0]).toMatchObject({ MetricNamespace: "TrefolioMcp", MetricName: "PaymentsSats", MetricValue: "$.sats" });
+    const alarm = resources(t).find(([, r]) => r.Type === "AWS::CloudWatch::Alarm" && r.Properties.MetricName === "PaymentsSats")![1].Properties;
+    expect(alarm).toMatchObject({ Namespace: "TrefolioMcp", Statistic: "SampleCount", Threshold: 1, ComparisonOperator: "GreaterThanOrEqualToThreshold", Period: 300, TreatMissingData: "notBreaching" });
+    expect(JSON.stringify(alarm.AlarmActions)).toContain("Alarms");
+  });
+});
+
 describe("cost kill switch", () => {
   const killFn = () => resources(t).find(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.Code?.ZipFile?.includes("PutFunctionConcurrency"));
   it("at 10 USD of actual monthly spend the budget emails and publishes to the kill-switch topic", () => {

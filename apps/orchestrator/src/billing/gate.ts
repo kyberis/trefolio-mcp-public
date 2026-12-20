@@ -4,6 +4,7 @@ import type { AppDeps } from "../deps.ts";
 import { toolIndex } from "../deps.ts";
 import { clientIp, ipClientId, tokenClientId } from "../ids.ts";
 import { activate, systemTools, withTimeout, type SystemToolName } from "../system-tools.ts";
+import { logPayment } from "./payment-log.ts";
 import { canonicalArgsHash, mintMacaroon, preimageMatches, verifyMacaroon } from "./macaroon.ts";
 
 export interface CallInput {
@@ -165,6 +166,7 @@ export async function executeCall(input: CallInput, deps: AppDeps): Promise<Call
         return finish(err(402, "payment_invalid", reason ?? "preimage already used", { hint: "Call again without l402 to get a fresh invoice." }));
       }
       await safe(() => deps.stores.recordPayment({ at: now.toISOString(), paymentHash: cav!.paymentHash, tool: input.tool, sats: price, method: "l402", client }), undefined);
+      logPayment(input.tool, price, "l402");
       if (cav!.expiresAt <= Math.floor(now.getTime() / 1000)) {
         // The invoice was paid but redeemed too late: keep the sats as credits instead of losing them.
         outcome = "payment_invalid";

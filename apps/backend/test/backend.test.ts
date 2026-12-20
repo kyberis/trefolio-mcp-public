@@ -141,6 +141,23 @@ describe("traffic", () => {
   });
 });
 
+describe("funnel", () => {
+  it("computes initialize → list → call → challenge → paid per agent, bots apart", async () => {
+    const { orch, backend } = setup();
+    const mcp = (ua: string, method: string, params: unknown = {}) => orch.app.request("/mcp", { method: "POST", headers: { "x-forwarded-for": "10.0.0.9", "user-agent": ua, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    await mcp("mcpbeat/0.1 (+https://mcpbeat.com/bot/)", "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "b", version: "1" } });
+    await mcp("claude-code/2.1", "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "c", version: "1" } });
+    await mcp("claude-code/2.1", "tools/list");
+    await mcp("claude-code/2.1", "tools/call", { name: "pt_capital_gains", arguments: capitalGainsArgs });
+    const { cookie } = await login(backend);
+    const html = await (await backend.request("/traffic", { headers: { cookie } })).text();
+    const funnel = html.slice(html.indexOf("Embudo"));
+    expect(funnel).toMatch(/Clientes \(no bots\)<\/td><td class="num">1<\/td><td class="num">1<\/td><td class="num">1<\/td><td class="num">1<\/td><td class="num">0<\/td>/);
+    expect(funnel).toMatch(/Bots<\/td><td class="num">1<\/td><td class="num">0<\/td><td class="num">0<\/td><td class="num">0<\/td><td class="num">0<\/td>/);
+    expect(funnel).toContain("claude-code/2.1");
+  });
+});
+
 describe("call detail (local capture)", () => {
   it("shows request and response JSON, escaped, linked from /calls", async () => {
     const orch = makeApp({ captureBodies: true });

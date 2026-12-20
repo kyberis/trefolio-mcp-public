@@ -130,6 +130,25 @@ export class PlatformStack extends Stack {
         alarmDescription: `${name}: more than ${spike} invocations in 5 minutes (traffic spike, check costs)`,
       }).addAlarmAction(new cwActions.SnsAction(alarms));
 
+      if (name === "orchestrator") {
+        // The orchestrator logs {"event":"payment","tool","sats","method"} per received payment (never inputs).
+        const payments = new logs.MetricFilter(this, "PaymentsFilter", {
+          logGroup,
+          filterPattern: logs.FilterPattern.stringValue("$.event", "=", "payment"),
+          metricNamespace: "TrefolioMcp",
+          metricName: "PaymentsSats",
+          metricValue: "$.sats",
+        });
+        new cw.Alarm(this, "PaymentReceived", {
+          metric: payments.metric({ period: Duration.minutes(5), statistic: "SampleCount" }),
+          threshold: 1,
+          comparisonOperator: cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+          evaluationPeriods: 1,
+          treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+          alarmDescription: "Payment received (L402 or credits purchase). See backend Pagos.",
+        }).addAlarmAction(new cwActions.SnsAction(alarms));
+      }
+
       const url = fn.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE, invokeMode: lambda.InvokeMode.BUFFERED });
       const dist = new cloudfront.Distribution(this, `${name}Cdn`, {
         domainNames: [host],

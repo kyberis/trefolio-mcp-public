@@ -22,7 +22,7 @@ describe("MCP endpoints", () => {
   it("lists paid and free tools on /mcp", async () => {
     const { app } = makeApp();
     const r = await rpc(app, "/mcp", "tools/list");
-    expect(r.tools.map((t: any) => t.name).sort()).toEqual(["buy_credits", "de_capital_gains", "es_savings_gains", "get_balance", "get_example", "get_pricing", "nl_box3", "pt_capital_gains", "pt_crypto_gains", "validate_trades"]);
+    expect(r.tools.map((t: any) => t.name).sort()).toEqual(["buy_credits", "de_capital_gains", "es_savings_gains", "get_balance", "get_example", "get_pricing", "nl_box3", "pt_capital_gains", "pt_crypto_gains", "validate_trades", "what_if_sell"]);
     const cg = r.tools.find((t: any) => t.name === "pt_capital_gains");
     expect(cg.description).toMatch(/500 sats via L402/);
     expect(Object.keys(cg.inputSchema.properties)).toEqual(expect.arrayContaining(["tax_year", "trades", "l402", "credits_token"]));
@@ -139,7 +139,7 @@ describe("discovery", () => {
     expect(s.remotes[0]).toEqual({ type: "streamable-http", url: "https://mcp.trefolio.localhost/mcp" });
     expect(s.repository).toEqual({ url: "https://github.com/kyberis/trefolio-mcp-public", source: "github" });
     const w = await (await app.request("/.well-known/mcp.json")).json() as any;
-    expect(w.servers.map((x: any) => x.url)).toEqual(["https://mcp.trefolio.localhost/mcp", ...["tax-pt", "tax-es", "tax-nl", "tax-de"].map((d) => `https://mcp.trefolio.localhost/mcp/${d}`)]);
+    expect(w.servers.map((x: any) => x.url)).toEqual(["https://mcp.trefolio.localhost/mcp", ...["tax-pt", "tax-es", "tax-nl", "tax-de", "what-if"].map((d) => `https://mcp.trefolio.localhost/mcp/${d}`)]);
     expect(w.payment.l402).toBeDefined();
   });
 });

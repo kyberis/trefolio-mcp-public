@@ -1,0 +1,7 @@
+{
+  "name": "@trefolio/domain-what-if",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@trefolio/domain-sdk": "*", "@trefolio/tax-core": "*", "@trefolio/domain-tax-pt": "*", "@trefolio/domain-tax-es": "*", "@trefolio/domain-tax-de": "*" }
+}

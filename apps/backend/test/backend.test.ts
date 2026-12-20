@@ -68,7 +68,7 @@ describe("settings", () => {
       paymentsEnabled: "on", rateLimitPerMin: "30", invoiceExpirySec: "600", creditsMin: "1000", creditsMax: "50000",
       "enabled.pt_capital_gains": "on", "price.pt_capital_gains": "450", "trial.pt_capital_gains": "1",
       "price.pt_crypto_gains": "300", "trial.pt_crypto_gains": "0",
-      ...Object.fromEntries(["es_savings_gains", "nl_box3", "de_capital_gains"].flatMap((n) => [[`price.${n}`, "500"], [`trial.${n}`, "0"]])),
+      ...Object.fromEntries(["es_savings_gains", "nl_box3", "de_capital_gains", "what_if_sell"].flatMap((n) => [[`price.${n}`, "500"], [`trial.${n}`, "0"]])),
     });
     expect(r.status).toBe(302);
     const pricing = await (await orch.app.request("/pricing.json")).json() as any;
@@ -101,7 +101,7 @@ describe("payments page with USDC", () => {
 
 describe("x402 wallet setting", () => {
   const base = { paymentsEnabled: "on", rateLimitPerMin: "60", invoiceExpirySec: "600", creditsMin: "1000", creditsMax: "50000",
-    ...Object.fromEntries(["pt_capital_gains", "pt_crypto_gains", "es_savings_gains", "nl_box3", "de_capital_gains"].flatMap((n) => [[`enabled.${n}`, "on"], [`price.${n}`, "500"], [`trial.${n}`, "0"]])) };
+    ...Object.fromEntries(["pt_capital_gains", "pt_crypto_gains", "es_savings_gains", "nl_box3", "de_capital_gains", "what_if_sell"].flatMap((n) => [[`enabled.${n}`, "on"], [`price.${n}`, "500"], [`trial.${n}`, "0"]])) };
   it("saves a Base address (trimmed) and the orchestrator starts offering USDC", async () => {
     const { orch, backend } = setup();
     const { cookie } = await login(backend);

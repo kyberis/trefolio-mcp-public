@@ -26,7 +26,9 @@ export interface CallOutput {
 
 type Charge = { kind: "free" } | { kind: "trial"; remaining: number } | { kind: "l402"; paymentHash: string } | { kind: "credits"; token: string };
 
-const HOW_TO_PAY = "Pay the invoice, then call again with l402 = macaroon:preimage";
+const HOW_TO_PAY =
+  "Pay the Lightning invoice, then call this tool again with the same arguments plus l402 = macaroon (or macaroon:preimage; the preimage is optional). " +
+  "No wallet? Show this invoice to your user: any Lightning wallet can pay it (scan lightning_uri as a QR code). The invoice expires in expires_in seconds.";
 const CLIENT_ERRORS = new Set(["invalid_input", "insufficient_lots", "not_covered"]);
 const TOKEN_RE = /^tfc_[0-9a-f]{64}$/;
 /** A paid but expired macaroon is refunded as credits for 7 days; preimages are remembered longer than that. */
@@ -154,11 +156,15 @@ export async function executeCall(input: CallInput, deps: AppDeps): Promise<Call
       const [mac, preimage] = input.l402.split(":");
       const cav = mac ? verifyMacaroon(deps.config.l402RootKey, mac) : null;
       const argsHash = canonicalArgsHash(parsed.data);
+      // Many phone wallets never show the preimage: without one, ask the node whether the invoice was paid.
+      const paidProof = !cav ? false
+        : preimage ? preimageMatches(preimage, cav.paymentHash)
+        : await withTimeout(deps.lightning.isPaid(cav.paymentHash), 3000).catch(() => false);
       const reason =
         !cav ? "macaroon signature is invalid"
         : cav.tool !== input.tool ? "macaroon was issued for another tool"
         : cav.argsHash !== argsHash ? "macaroon was issued for different arguments"
-        : !preimageMatches(preimage ?? "", cav.paymentHash) ? "preimage does not match the invoice"
+        : !paidProof ? (preimage ? "preimage does not match the invoice" : "invoice is not paid yet")
         : cav.expiresAt + LATE_REFUND_WINDOW_SEC <= Math.floor(now.getTime() / 1000) ? "macaroon expired more than 7 days ago"
         : null;
       if (reason || !(await deps.stores.claimPreimage(cav!.paymentHash, PREIMAGE_TTL_SEC))) {
@@ -207,7 +213,7 @@ export async function executeCall(input: CallInput, deps: AppDeps): Promise<Call
         return finish({
           status: 402,
           headers: { "WWW-Authenticate": `L402 macaroon="${macaroon}", invoice="${inv.bolt11}"` },
-          body: { error: "payment_required", price_sats: price, invoice: inv.bolt11, macaroon, expires_in: settings.invoiceExpirySec, how_to_pay: HOW_TO_PAY, alternative: "Or pass a prepaid credits_token (see buy_credits)." },
+          body: { error: "payment_required", price_sats: price, invoice: inv.bolt11, lightning_uri: `lightning:${inv.bolt11}`, macaroon, expires_in: settings.invoiceExpirySec, how_to_pay: HOW_TO_PAY, alternative: "For several calls, buy prepaid credits once with buy_credits and pass credits_token." },
         });
       }
     }

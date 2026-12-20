@@ -18,7 +18,7 @@ export function pricingDoc(domains: DomainManifest[], s: Settings, base: string)
     currency: "sat",
     payments_enabled: s.paymentsEnabled,
     payment_methods: {
-      l402: "Call without credentials to receive an invoice + macaroon (HTTP 402 or MCP payment_required), pay it, retry with l402 = macaroon:preimage or Authorization: L402 macaroon:preimage.",
+      l402: "Call without credentials to receive an invoice + macaroon (HTTP 402 or MCP payment_required), pay it, retry with l402 = macaroon (preimage optional: macaroon:preimage also works) or Authorization: L402 <macaroon>[:<preimage>].",
       credits: `buy_credits (${s.credits.minSats}-${s.credits.maxSats} sats), then credits_token or Authorization: Bearer <token>.`,
     },
     tools: enabledTools(domains, s).map(({ domain, def, price, trial }) => ({
@@ -50,7 +50,7 @@ export function openApiDoc(domains: DomainManifest[], s: Settings, base: string)
           "200": { description: "Result with as_of, sources and disclaimer", content: { "application/json": { schema: { type: "object" } } } },
           "400": { description: "invalid_input or insufficient_lots (not charged)", content: { "application/json": { schema: errorSchema } } },
           "402": {
-            description: "Payment required: pay the invoice and retry with Authorization: L402 <macaroon>:<preimage>",
+            description: "Payment required: pay the invoice and retry with Authorization: L402 <macaroon> (preimage optional)",
             headers: { "WWW-Authenticate": { schema: { type: "string" }, description: 'L402 macaroon="...", invoice="..."' } },
             content: { "application/json": { schema: challengeSchema } },
           },
@@ -77,7 +77,7 @@ export function openApiDoc(domains: DomainManifest[], s: Settings, base: string)
     servers: [{ url: base }],
     components: {
       securitySchemes: {
-        l402: { type: "http", scheme: "L402", description: "Authorization: L402 <macaroon>:<preimage>" },
+        l402: { type: "http", scheme: "L402", description: "Authorization: L402 <macaroon>[:<preimage>] (the preimage is optional once the invoice is paid)" },
         credits: { type: "http", scheme: "bearer", description: "Prepaid credits token from buy_credits" },
       },
     },
@@ -144,8 +144,8 @@ export function llmsTxt(domains: DomainManifest[], s: Settings, base: string) {
     "## How to pay (no signup, no API key)",
     "1. Call a paid tool without credentials.",
     "2. REST returns HTTP 402 with WWW-Authenticate: L402 macaroon=\"...\", invoice=\"...\". MCP returns an error result {\"error\":\"payment_required\",\"invoice\":\"lnbc...\",\"macaroon\":\"...\"}.",
-    "3. Pay the Lightning invoice with your wallet and keep the preimage.",
-    "4. Retry the same call with Authorization: L402 <macaroon>:<preimage> (REST or MCP) or the l402 argument (MCP). The macaroon is bound to the tool and the exact arguments and expires in 10 minutes; each preimage works once.",
+    "3. Pay the Lightning invoice with any wallet. No wallet? Show the invoice (or lightning_uri as a QR) to your user.",
+    "4. Retry the same call with Authorization: L402 <macaroon> (REST or MCP) or the l402 argument (MCP). Adding :<preimage> is optional; without it the server checks the invoice was paid. The macaroon is bound to the tool and the exact arguments, expires in 10 minutes, and each payment works once.",
     "Prepaid alternative: buy_credits, pay the invoice, then send credits_token (MCP argument) or Authorization: Bearer <token>.",
     "If a call fails on our side after you paid, the response includes refund_credits_token with the same amount.",
     "",

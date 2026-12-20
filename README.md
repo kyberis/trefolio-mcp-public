@@ -23,17 +23,17 @@ Prices are live in `/pricing.json`. Every result carries `as_of`, `sources`, `ru
 ```bash
 curl -i -X POST https://mcp.trefolio.com/v1/pt_crypto_gains -H 'content-type: application/json' -d @trades.json
 # HTTP/1.1 402  WWW-Authenticate: L402 macaroon="…", invoice="lnbc…"
-# pay the invoice with any Lightning wallet, keep the preimage, then:
+# pay the invoice with any Lightning wallet (the preimage is optional), then:
 curl -X POST https://mcp.trefolio.com/v1/pt_crypto_gains -H "Authorization: L402 $MACAROON:$PREIMAGE" -H 'content-type: application/json' -d @trades.json
 ```
 
 L402 clients such as `lnget` do the 402 → pay → retry loop for you.
 
-**L402 inside MCP**: the first `tools/call` returns an error result `{"error":"payment_required","invoice":"lnbc…","macaroon":"…","how_to_pay":"…"}`; pay and call again with the `l402` argument set to `macaroon:preimage`.
+**L402 inside MCP**: the first `tools/call` returns an error result `{"error":"payment_required","invoice":"lnbc…","macaroon":"…","how_to_pay":"…"}`; pay and call again with the `l402` argument set to the macaroon (`macaroon:preimage` also works; phone wallets that hide the preimage are fine).
 
 **Prepaid credits**: `buy_credits {amount_sats}` → pay the invoice → pass `credits_token` (MCP argument) or `Authorization: Bearer <token>`.
 
-The macaroon is bound to the tool and the exact arguments, expires in 10 minutes, and each preimage works once. If a paid call fails, the response includes `refund_credits_token` with the same amount.
+The macaroon is bound to the tool and the exact arguments, expires in 10 minutes, and each payment works once. If a paid call fails, the response includes `refund_credits_token` with the same amount.
 
 ## Development
 

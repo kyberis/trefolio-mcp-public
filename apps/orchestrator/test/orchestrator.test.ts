@@ -111,6 +111,19 @@ describe("discovery", () => {
       expect(o.paths[p].post["x-price-sats"]).toBeGreaterThan(0);
     }
   });
+  it("every paid tool has a human title in tools/list", async () => {
+    const { app } = makeApp();
+    await rpc(app, "/mcp", "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+    const r = await rpc(app, "/mcp", "tools/list");
+    const titles = Object.fromEntries(r.tools.map((t: any) => [t.name, t.title]));
+    expect(titles).toMatchObject({
+      pt_capital_gains: "Portugal capital gains tax (stocks/ETFs)",
+      pt_crypto_gains: "Portugal crypto gains tax",
+      es_savings_gains: "Spain IRPF savings gains (stocks, ETFs, crypto)",
+      nl_box3: "Netherlands Box 3 wealth tax",
+      de_capital_gains: "Germany capital gains tax (stocks, funds, crypto)",
+    });
+  });
   it("serves the public 402 Index domain-verification hash as plain text", async () => {
     const { app } = makeApp();
     const r = await app.request("/.well-known/402index-verify.txt");

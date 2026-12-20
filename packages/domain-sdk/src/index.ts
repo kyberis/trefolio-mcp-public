@@ -24,6 +24,8 @@ export interface DomainContext {
 
 export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   name: string;
+  /** Short human title shown by MCP clients. */
+  title?: string;
   priceSats: number;
   description: string;
   input: S;

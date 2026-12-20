@@ -16,4 +16,5 @@ buildApp(app, {
   reservedConcurrency: ctx("reservedConcurrency") ? Number(ctx("reservedConcurrency")) : undefined,
   originVersion: ctx("originVersion"),
   githubRepo: ctx("githubRepo"),
+  githubSubject: ctx("githubSubject"),
 });

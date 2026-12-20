@@ -157,6 +157,9 @@ export function llmsTxt(domains: DomainManifest[], s: Settings, base: string) {
   ].join("\n");
 }
 
+/** Public hash 402index.io asks for to prove we own mcp.trefolio.com (not a secret; the claim token is kept off the repo). */
+export const INDEX402_VERIFY_HASH = "ee6a5d4e4cfe7a0eef9b434456c23b82ffe92218c0e401e9e63a05db01e7d516";
+
 export const PRIVACY = [
   "Trefolio finance tools for agents - privacy notice",
   "",

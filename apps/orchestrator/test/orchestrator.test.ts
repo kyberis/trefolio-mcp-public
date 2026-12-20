@@ -111,6 +111,13 @@ describe("discovery", () => {
       expect(o.paths[p].post["x-price-sats"]).toBeGreaterThan(0);
     }
   });
+  it("serves the public 402 Index domain-verification hash as plain text", async () => {
+    const { app } = makeApp();
+    const r = await app.request("/.well-known/402index-verify.txt");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(await r.text()).toBe("ee6a5d4e4cfe7a0eef9b434456c23b82ffe92218c0e401e9e63a05db01e7d516");
+  });
   it("server.json and well-known describe the remote server", async () => {
     const { app } = makeApp();
     const s = await (await app.request("/server.json")).json() as any;

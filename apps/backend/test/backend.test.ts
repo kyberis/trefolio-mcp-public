@@ -134,6 +134,7 @@ describe("traffic", () => {
     expect(html).toContain("mcp:tools/list");
     expect(html).toContain("claude-code/2.1");
     expect(html).toContain("GPTBot/1.0 &lt;script&gt;");
+    expect(html).toContain("<th class=\"num\">x402</th>");
     expect(html).not.toContain("<script>");
     const home = await (await backend.request("/", { headers: { cookie } })).text();
     expect(home).toMatch(/Visitas al MCP/);

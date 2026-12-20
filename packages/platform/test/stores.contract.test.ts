@@ -64,13 +64,21 @@ describe.each(impls)("Stores contract (%s)", (_name, make) => {
       hit("2026-12-18T09:06:00.000Z", "other", 404, "ip:b", "GPTBot/1.0"),
     ]);
     const [d] = await s.traffic("2026-12-18", "2026-12-18");
-    expect(d).toEqual({ day: "2026-12-18", requests: 4, uniqueClients: 2, routes: { "mcp:initialize": 1, "mcp:tools/list": 1, "doc:llms.txt": 1, other: 1 }, statuses: { "2xx": 3, "4xx": 1 } });
+    expect(d).toEqual({ day: "2026-12-18", requests: 4, uniqueClients: 2, x402: 0, routes: { "mcp:initialize": 1, "mcp:tools/list": 1, "doc:llms.txt": 1, other: 1 }, statuses: { "2xx": 3, "4xx": 1 } });
     const agents = await s.trafficAgents("2026-12-18");
     expect(agents.map((a) => `${a.userAgent}=${a.requests}`).sort()).toEqual(["GPTBot/1.0=2", "claude-code/2.1=2"]);
     const cc = agents.find((a) => a.userAgent === "claude-code/2.1")!;
     expect(cc).toMatchObject({ firstSeen: "2026-12-18T09:00:00.000Z", lastSeen: "2026-12-18T09:00:01.000Z" });
     expect([...cc.routes].sort()).toEqual(["mcp:initialize", "mcp:tools/list"]);
     expect(await s.traffic("2026-12-17", "2026-12-17")).toEqual([]);
+  });
+
+  it("counts x402-capable requests inside the same daily traffic item", async () => {
+    await s.recordHit({ at: "2026-12-16T09:00:00.000Z", route: "rest:pt_capital_gains", status: 402, client: "ip:x", userAgent: "x402-fetch/1", x402: true });
+    await s.recordHit({ at: "2026-12-16T09:00:01.000Z", route: "doc:llms.txt", status: 200, client: "ip:x", userAgent: "x402-fetch/1" });
+    const [d] = await s.traffic("2026-12-16", "2026-12-16");
+    expect(d.requests).toBe(2);
+    expect(d.x402).toBe(1);
   });
 
   it("records calls into clients, per-day stats and recent lists", async () => {

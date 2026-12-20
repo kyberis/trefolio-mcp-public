@@ -114,8 +114,9 @@ export class MemoryStores implements Stores {
 
   async recordHit(e: HitEvent) {
     const day = e.at.slice(0, 10);
-    const d = this.trafficDays.get(day) ?? { day, requests: 0, uniqueClients: 0, routes: {}, statuses: {}, seen: new Set<string>() };
+    const d = this.trafficDays.get(day) ?? { day, requests: 0, uniqueClients: 0, x402: 0, routes: {}, statuses: {}, seen: new Set<string>() };
     d.requests++;
+    if (e.x402) d.x402++;
     d.routes[e.route] = (d.routes[e.route] ?? 0) + 1;
     const sc = `${Math.floor(e.status / 100)}xx`;
     d.statuses[sc] = (d.statuses[sc] ?? 0) + 1;

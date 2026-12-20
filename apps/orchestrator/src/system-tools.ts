@@ -8,6 +8,10 @@ import { preflight } from "./billing/preflight.ts";
 import { usdcDecimal } from "./billing/x402.ts";
 import { openLots } from "@trefolio/tax-core";
 
+/** Prepaid volume bonus: credited once, when the purchase invoice is first seen paid. */
+export const CREDITS_BONUS = [{ from_sats: 5000, bonus_pct: 10 }, { from_sats: 20000, bonus_pct: 20 }] as const;
+export const bonusFor = (sats: number) => Math.floor((sats * ([...CREDITS_BONUS].reverse().find((t) => sats >= t.from_sats)?.bonus_pct ?? 0)) / 100);
+
 export type SystemResult = { status: number; body: Record<string, unknown> };
 
 /** Free tools owned by the orchestrator (payments and pricing are not a domain concern). */
@@ -22,7 +26,7 @@ export const systemTools = {
   buy_credits: {
     description:
       "Creates a Lightning invoice and a prepaid credits token; once paid, pass the token as credits_token (or Authorization: Bearer) and each call debits its price. Free.\n" +
-      "Balances never expire and are not refundable in sats.",
+      "Volume bonus: +10% credits from 5,000 sats, +20% from 20,000 sats. Balances never expire and are not refundable in sats.",
     input: z.object({ amount_sats: z.number().int().positive().describe("Sats to load, within the published min/max") }),
     async run(args: { amount_sats: number }, deps: AppDeps): Promise<SystemResult> {
       const s = await deps.settings.get();
@@ -37,7 +41,8 @@ export const systemTools = {
       }
       const token = newCreditsToken();
       await deps.stores.createCredits(token, inv.paymentHash, args.amount_sats);
-      return { status: 200, body: { invoice: inv.bolt11, credits_token: token, amount_sats: args.amount_sats, expires_in: s.invoiceExpirySec, next_step: "Pay the invoice, then call get_balance or any paid tool with credits_token." } };
+      const bonus = bonusFor(args.amount_sats);
+      return { status: 200, body: { invoice: inv.bolt11, credits_token: token, amount_sats: args.amount_sats, bonus_sats: bonus, credits_after_payment: args.amount_sats + bonus, expires_in: s.invoiceExpirySec, next_step: "Pay the invoice, then call get_balance or any paid tool with credits_token." } };
     },
   },
   get_example: {
@@ -100,8 +105,18 @@ export type SystemToolName = keyof typeof systemTools;
 export async function activate(token: string, deps: AppDeps) {
   const st = await deps.stores.activateCredits(token, (h) => deps.lightning.isPaid(h));
   if (st?.activatedNow) {
-    await deps.stores.recordPayment({ at: deps.now().toISOString(), paymentHash: st.paymentHash, tool: "buy_credits", sats: st.balance, method: "credits_purchase", client: "" });
-    await notePayment(deps, "buy_credits", st.balance, "credits_purchase");
+    const paid = st.balance; // nothing can be debited before activation, so this is exactly what was paid
+    await deps.stores.recordPayment({ at: deps.now().toISOString(), paymentHash: st.paymentHash, tool: "buy_credits", sats: paid, method: "credits_purchase", client: "" });
+    await notePayment(deps, "buy_credits", paid, "credits_purchase");
+    const bonus = bonusFor(paid);
+    if (bonus > 0) {
+      try {
+        await deps.stores.credit(token, bonus);
+        st.balance += bonus;
+      } catch (e) {
+        console.error(JSON.stringify({ level: "error", alert: "bonus_not_credited", bonus, message: (e as Error).message }));
+      }
+    }
   }
   return st;
 }

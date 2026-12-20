@@ -44,4 +44,14 @@ describe("traffic metrics", () => {
     await app.request("/llms.txt", { headers: { ...IP, "x-origin-verify": "s3cret" } });
     expect((await stores.traffic("2026-12-19", "2026-12-19"))[0].routes).toEqual({ "doc:llms.txt": 1 });
   });
+  it("flags requests that carry x402 payment headers or come from x402 clients", async () => {
+    const { app, stores } = makeApp();
+    await app.request("/v1/pt_capital_gains", { method: "POST", headers: { ...IP, "content-type": "application/json", "x-payment": "eyJ4NDAyIjoxfQ==" }, body: "{}" });
+    await app.request("/v1/pt_capital_gains", { method: "POST", headers: { ...IP, "content-type": "application/json", "payment-signature": "abc" }, body: "{}" });
+    await app.request("/llms.txt", { headers: { ...IP, "user-agent": "x402-axios/0.6" } });
+    await app.request("/llms.txt", { headers: { ...IP, "user-agent": "claude-code/2.1" } });
+    const [d] = await stores.traffic("2026-12-19", "2026-12-19");
+    expect(d.x402).toBe(3);
+    expect(d.requests).toBe(4);
+  });
 });

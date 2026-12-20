@@ -267,8 +267,9 @@ export class DynamoStores implements Stores {
     const day = e.at.slice(0, 10);
     const ttl = epoch(CALL_TTL_SEC);
     const sc = `${Math.floor(e.status / 100)}xx`;
+    const x = e.x402 ? ", x402 :one" : "";
     const counters = {
-      UpdateExpression: "ADD requests :one, #r :one, #s :one SET #ttl = if_not_exists(#ttl, :ttl)",
+      UpdateExpression: `ADD requests :one, #r :one, #s :one${x} SET #ttl = if_not_exists(#ttl, :ttl)`,
       ExpressionAttributeNames: { "#r": `r:${e.route}`, "#s": `s:${sc}`, "#ttl": "ttl" } as Record<string, string>,
       ExpressionAttributeValues: { ":one": 1, ":ttl": ttl } as Record<string, unknown>,
     };
@@ -277,7 +278,7 @@ export class DynamoStores implements Stores {
       try {
         await this.doc.send(new UpdateCommand({
           ...dayKey,
-          UpdateExpression: "ADD clients :c, requests :one, #r :one, #s :one SET #ttl = if_not_exists(#ttl, :ttl)",
+          UpdateExpression: `ADD clients :c, requests :one, #r :one, #s :one${x} SET #ttl = if_not_exists(#ttl, :ttl)`,
           ConditionExpression: "attribute_not_exists(clients) OR size(clients) < :cap",
           ExpressionAttributeNames: counters.ExpressionAttributeNames,
           ExpressionAttributeValues: { ...counters.ExpressionAttributeValues, ":c": new Set([e.client]), ":cap": TRAFFIC_UNIQUE_CAP },
@@ -318,7 +319,7 @@ export class DynamoStores implements Stores {
   async traffic(from: string, to: string): Promise<TrafficDay[]> {
     const items = await this.queryAll({ KeyConditionExpression: "pk = :p AND sk BETWEEN :a AND :b", ExpressionAttributeValues: { ":p": "TRAFFIC", ":a": from, ":b": to } });
     return items.map((i) => {
-      const d: TrafficDay = { day: String(i.sk), requests: Number(i.requests ?? 0), uniqueClients: i.clients instanceof Set ? i.clients.size : 0, routes: {}, statuses: {} };
+      const d: TrafficDay = { day: String(i.sk), requests: Number(i.requests ?? 0), uniqueClients: i.clients instanceof Set ? i.clients.size : 0, x402: Number(i.x402 ?? 0), routes: {}, statuses: {} };
       for (const [k, v] of Object.entries(i)) {
         if (k.startsWith("r:")) d.routes[k.slice(2)] = Number(v);
         else if (k.startsWith("s:")) d.statuses[k.slice(2)] = Number(v);

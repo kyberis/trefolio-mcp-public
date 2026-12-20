@@ -123,8 +123,9 @@ export function createBackend(deps: BackendDeps) {
     return c.html(layout("Tráfico", html`
       <h2>Tráfico al MCP (30 días)</h2>
       <p class="muted">Cada pedido a mcp.trefolio.com, también los que no llaman herramientas (descubrimiento, <code>initialize</code>, <code>tools/list</code>). Se guarda solo una etiqueta de ruta fija, el estado HTTP, el hash de la IP y el User-Agent; nunca los datos enviados. Se borra a los 90 días.</p>
-      <table><tr><th>Día</th><th class="num">Pedidos</th><th class="num">Clientes únicos</th><th class="num">initialize</th><th class="num">tools/list</th><th class="num">tools/call</th><th class="num">REST /v1</th><th class="num">4xx</th><th class="num">5xx</th></tr>
-      ${days.map((d) => html`<tr><td><a href="/traffic?day=${d.day}">${d.day}</a></td><td class="num">${num(d.requests)}</td><td class="num">${num(d.uniqueClients)}</td><td class="num">${num(mcp(d, "initialize"))}</td><td class="num">${num(mcp(d, "tools/list"))}</td><td class="num">${num(mcp(d, "tools/call"))}</td><td class="num">${num(restCalls(d))}</td><td class="num">${num(d.statuses["4xx"] ?? 0)}</td><td class="num">${num(d.statuses["5xx"] ?? 0)}</td></tr>`)}</table>
+      <table><tr><th>Día</th><th class="num">Pedidos</th><th class="num">Clientes únicos</th><th class="num">initialize</th><th class="num">tools/list</th><th class="num">tools/call</th><th class="num">REST /v1</th><th class="num">4xx</th><th class="num">5xx</th><th class="num">x402</th></tr>
+      ${days.map((d) => html`<tr><td><a href="/traffic?day=${d.day}">${d.day}</a></td><td class="num">${num(d.requests)}</td><td class="num">${num(d.uniqueClients)}</td><td class="num">${num(mcp(d, "initialize"))}</td><td class="num">${num(mcp(d, "tools/list"))}</td><td class="num">${num(mcp(d, "tools/call"))}</td><td class="num">${num(restCalls(d))}</td><td class="num">${num(d.statuses["4xx"] ?? 0)}</td><td class="num">${num(d.statuses["5xx"] ?? 0)}</td><td class="num">${num(d.x402)}</td></tr>`)}</table>
+      <p class="muted">x402 = pedidos con cabeceras de pago x402 (USDC) o de clientes x402. Hoy no se aceptan; ver docs/x402.md.</p>
       <h3>Por ruta</h3>
       <table><tr><th>Ruta</th><th class="num">Pedidos</th></tr>
       ${[...routes.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => html`<tr><td><code>${k}</code></td><td class="num">${num(v)}</td></tr>`)}</table>

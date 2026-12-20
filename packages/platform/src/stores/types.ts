@@ -58,6 +58,8 @@ export interface HitEvent {
   /** Salted IP hash (same ids as calls). */
   client: string;
   userAgent: string;
+  /** Request carried x402 payment headers or came from an x402 client (we do not accept x402 yet). */
+  x402?: boolean;
 }
 
 export interface TrafficDay {
@@ -65,6 +67,8 @@ export interface TrafficDay {
   requests: number;
   /** Distinct client ids that day; stops counting at TRAFFIC_UNIQUE_CAP. */
   uniqueClients: number;
+  /** Requests that looked like x402 payers (demand we cannot serve yet). */
+  x402: number;
   routes: Record<string, number>;
   statuses: Record<string, number>;
 }

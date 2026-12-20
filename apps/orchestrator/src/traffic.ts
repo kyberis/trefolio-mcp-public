@@ -33,6 +33,9 @@ export async function routeOf(req: Request, path: string, known: Set<string>): P
   return "other";
 }
 
+/** x402 payers send X-PAYMENT (v1) or PAYMENT-SIGNATURE (v2); x402 SDK clients name themselves in the user agent. */
+export const isX402 = (h: Headers) => h.has("x-payment") || h.has("payment-signature") || /x402/i.test(h.get("user-agent") ?? "");
+
 /** Counts each public request (route label, status, hashed IP, user agent). No inputs, no raw paths. */
 export function trafficMiddleware(deps: AppDeps): MiddlewareHandler {
   const known = new Set([...toolIndex(deps.domains).keys(), ...Object.keys(systemTools)]);
@@ -49,6 +52,7 @@ export function trafficMiddleware(deps: AppDeps): MiddlewareHandler {
         at: deps.now().toISOString(), route: label, status,
         client: ipClientId(deps.config.ipHashSalt, clientIp(c.req.raw.headers)),
         userAgent: (c.req.header("user-agent") ?? "").slice(0, 200),
+        x402: isX402(c.req.raw.headers),
       });
     } catch (e) {
       console.error(JSON.stringify({ level: "error", where: "traffic", message: (e as Error).message }));

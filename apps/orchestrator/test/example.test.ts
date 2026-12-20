@@ -35,4 +35,16 @@ describe("get_example (free sample output)", () => {
     expect(r.res.status).toBe(404);
     expect(r.body.error).toBe("unknown_tool");
   });
+  it("a tool disabled in settings has no free example either", async () => {
+    const { app } = makeApp({ settings: { tools: { pt_capital_gains: { enabled: false, priceSats: 500, trialPerIpPerDay: 0 } } as any } });
+    const r = await rest(app, "get_example", { tool: "pt_capital_gains" });
+    expect(r.res.status).toBe(404);
+  });
+
+  it("a failing example is a clean 503, not a raw 500", async () => {
+    const { app } = makeApp({ domains: [{ ...(await import("../src/registry.ts")).domains[0], tools: [{ name: "boom", priceSats: 1, description: "x", input: (await import("zod")).z.object({}), example: {}, handler: async () => { throw new Error("kaput"); } }] }] as any });
+    const r = await rest(app, "get_example", { tool: "boom" });
+    expect(r.res.status).toBe(503);
+    expect(r.body.error).toBe("upstream_unavailable");
+  });
 });

@@ -44,11 +44,12 @@ export const systemTools = {
     input: z.object({ tool: z.string().describe("Paid tool name, e.g. pt_capital_gains") }),
     async run(args: { tool: string }, deps: AppDeps): Promise<SystemResult> {
       const t = toolIndex(deps.domains).get(args.tool);
-      if (!t || !t.def.example) return { status: 404, body: { error: "unknown_tool", message: `No paid tool named ${args.tool} with an example. Call get_pricing for the list.` } };
-      const input = t.def.input.parse(t.def.example);
-      const r = await withTimeout(t.def.handler(input, { now: deps.now, services: deps.services }), 25000);
+      const settings = await deps.settings.get();
+      if (!t || !t.def.example || !settings.tools[args.tool]?.enabled) return { status: 404, body: { error: "unknown_tool", message: `No paid tool named ${args.tool} with an example. Call get_pricing for the list.` } };
+      const r = await withTimeout(Promise.resolve().then(() => t.def.handler(t.def.input.parse(t.def.example), { now: deps.now, services: deps.services })), 25000)
+        .catch(() => ({ ok: false as const }));
       if (!r.ok) return { status: 503, body: { error: "upstream_unavailable", message: "The example could not be computed right now; try again later." } };
-      const price = (await deps.settings.get()).tools[args.tool]?.priceSats ?? t.def.priceSats;
+      const price = settings.tools[args.tool]?.priceSats ?? t.def.priceSats;
       return {
         status: 200,
         body: { example: true, tool: args.tool, input: t.def.example as Record<string, unknown>, output: r.data as Record<string, unknown>, note: `Sample input only. Call ${args.tool} with your own data (${price} sats via L402 or prepaid credits).` },

@@ -240,8 +240,8 @@ describe("payment alert log line", () => {
       await rest(app, "pt_crypto_gains", capitalGainsArgs, { authorization: `Bearer ${buy.json.credits_token}` });
     } finally { cap.restore(); }
     expect(events(cap.lines)).toEqual([
-      { event: "payment", tool: "pt_capital_gains", sats: 500, method: "l402" },
-      { event: "payment", tool: "buy_credits", sats: 1000, method: "credits_purchase" },
+      { event: "payment", tool: "pt_capital_gains", sats: 500, usdc: 0, method: "l402" },
+      { event: "payment", tool: "buy_credits", sats: 1000, usdc: 0, method: "credits_purchase" },
     ]);
     expect(cap.lines.join("\n")).not.toContain("AAPL");
   });
@@ -275,5 +275,32 @@ describe("pay without a preimage (phone wallets)", () => {
     expect(c.json.how_to_pay).toMatch(/show (this|the) invoice to your user/i);
     expect(c.json.how_to_pay).toMatch(/l402 = macaroon/);
     expect(c.json.how_to_pay).toMatch(/preimage is optional/i);
+  });
+});
+
+describe("payment email (SNS) per payment", () => {
+  it("notifies every received payment with tool, amount and method only", async () => {
+    const { app, lightning, stores, notices } = makeApp();
+    const first = await rest(app, "pt_capital_gains", capitalGainsArgs);
+    const { macaroon } = parseChallenge(first.res);
+    lightning.pay(hashOf(macaroon));
+    await rest(app, "pt_capital_gains", capitalGainsArgs, { authorization: `L402 ${macaroon}` });
+    const buy = await callTool(app, "buy_credits", { amount_sats: 1000 });
+    lightning.pay(stores.credits.get(buy.json.credits_token)!.paymentHash);
+    await callTool(app, "get_balance", { credits_token: buy.json.credits_token });
+    await rest(app, "pt_crypto_gains", capitalGainsArgs, { authorization: `Bearer ${buy.json.credits_token}` });
+    expect(notices).toEqual([
+      { at: "2026-12-19T10:00:00.000Z", tool: "pt_capital_gains", amount: 500, unit: "sats", method: "l402" },
+      { at: "2026-12-19T10:00:00.000Z", tool: "buy_credits", amount: 1000, unit: "sats", method: "credits_purchase" },
+    ]);
+  });
+  it("a failing notifier never breaks the paid call", async () => {
+    const m = makeApp();
+    const first = await rest(m.app, "pt_capital_gains", capitalGainsArgs);
+    const { macaroon } = parseChallenge(first.res);
+    m.lightning.pay(hashOf(macaroon));
+    m.notices.push = () => { throw new Error("sns down"); };
+    const r = await rest(m.app, "pt_capital_gains", capitalGainsArgs, { authorization: `L402 ${macaroon}` });
+    expect(r.res.status).toBe(200);
   });
 });

@@ -110,8 +110,11 @@ export class PlatformStack extends Stack {
           NODE_OPTIONS: "--enable-source-maps",
           // Bump with -c originVersion=N after rotating ORIGIN_VERIFY: forces fresh Lambda environments.
           ...(p.originVersion ? { ORIGIN_VERSION: p.originVersion } : {}),
+          // One email per received payment (tool, amount, method only).
+          ...(name === "orchestrator" ? { PAYMENTS_TOPIC_ARN: alarms.topicArn } : {}),
         },
       });
+      if (name === "orchestrator") alarms.grantPublish(fn);
       table.grantReadWriteData(fn);
       fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["ssm:GetParameters"], resources: [ssmArn] }));
       new cw.Alarm(this, `${name}Errors`, {

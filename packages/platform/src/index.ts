@@ -9,3 +9,4 @@ export { PhoenixdNode } from "./lightning/phoenixd.ts";
 export { createLightningNode } from "./lightning/create.ts";
 export * from "./config.ts";
 export * from "./origin.ts";
+export * from "./notify.ts";

@@ -86,6 +86,21 @@ describe("payment alert", () => {
   });
 });
 
+describe("payment email per payment", () => {
+  it("orchestrator gets the Alarms topic ARN and may publish only to it; backend may not", () => {
+    const fns = resources(t).filter(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.Environment?.Variables?.DYNAMODB_TABLE);
+    const orch = fns.find(([id]) => id.startsWith("orchestratorFn"))![1].Properties;
+    const back = fns.find(([id]) => id.startsWith("backendFn"))![1].Properties;
+    expect(JSON.stringify(orch.Environment.Variables.PAYMENTS_TOPIC_ARN)).toContain("Alarms");
+    expect(back.Environment.Variables.PAYMENTS_TOPIC_ARN).toBeUndefined();
+    const pubs = resources(t).filter(([, r]) => r.Type === "AWS::IAM::Policy").flatMap(([, r]) => r.Properties.PolicyDocument.Statement.map((st: any) => ({ roles: JSON.stringify(r.Properties.Roles), st })))
+      .filter(({ st }) => [st.Action].flat().includes("sns:Publish"));
+    expect(pubs).toHaveLength(1);
+    expect(pubs[0].roles).toContain("orchestratorFn");
+    expect(JSON.stringify(pubs[0].st.Resource)).toContain("Alarms");
+  });
+});
+
 describe("cost kill switch", () => {
   const killFn = () => resources(t).find(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.Code?.ZipFile?.includes("PutFunctionConcurrency"));
   it("at 10 USD of actual monthly spend the budget emails and publishes to the kill-switch topic", () => {

@@ -1,7 +1,7 @@
 import { handle } from "hono/aws-lambda";
 import type { LambdaEvent, LambdaContext } from "hono/aws-lambda";
 import { createEcbClient, MemoryCache } from "@trefolio/data";
-import { createLightningNode, DynamoStores, loadConfig, SettingsCache } from "@trefolio/platform";
+import { createLightningNode, DynamoStores, loadConfig, SettingsCache, SnsPaymentNotifier } from "@trefolio/platform";
 import { createOrchestrator } from "./app.ts";
 import { domains } from "./registry.ts";
 
@@ -14,7 +14,8 @@ async function init() {
   const lightning = await createLightningNode(config.lightning);
   const settings = new SettingsCache(stores, domains, { ttlMs: 15000 });
   const ecb = createEcbClient({ fetch: (u, i) => fetch(u, i), cache: new MemoryCache() });
-  const app = createOrchestrator({ domains, stores, lightning, settings, config, services: { ecb }, now: () => new Date() });
+  const app = createOrchestrator({ domains, stores, lightning, settings, config, services: { ecb }, now: () => new Date(),
+    ...(process.env.PAYMENTS_TOPIC_ARN ? { notifier: new SnsPaymentNotifier(process.env.PAYMENTS_TOPIC_ARN) } : {}) });
   return handle(app);
 }
 

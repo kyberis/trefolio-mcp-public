@@ -7,7 +7,7 @@ import { savingsBase, scaleTax } from "./savings.ts";
 import { CARRY_YEARS, CRYPTO_REPURCHASE_WARN_MONTHS, REPURCHASE_MONTHS, RULES_VERSION, SOURCES, SUPPORTED_YEARS } from "./rules.ts";
 
 const EsTrade = Trade.extend({
-  kind: z.enum(["security", "crypto"]).default("security").describe("security = shares, listed ETFs, bonds; crypto = virtual currencies"),
+  kind: z.enum(["security", "crypto"]).describe("security = shares, listed ETFs, bonds; crypto = virtual currencies"),
   swap_id: z.string().min(1).max(64).optional().describe("Crypto-to-crypto swap: give the sell leg and the buy leg the same swap_id, each priced at its market value"),
 });
 export const EsInput = z.object({
@@ -80,6 +80,9 @@ export const esSavingsGains = defineTool({
         warnings.push(`${d.asset} sold at a loss on ${d.sell_date}: if you buy the same token again up to ${addMonths(d.sell_date, CRYPTO_REPURCHASE_WARN_MONTHS)}, art. 33.5 e) LIRPF may defer the loss; official guidance is not settled, so it was integrated.`);
       }
     }
+    for (const c of input.carryforward ?? []) {
+      if (c.year < input.tax_year - CARRY_YEARS) warnings.push(`Carryforward from ${c.year} expired after ${c.year + CARRY_YEARS} and was ignored.`);
+    }
     const glNet = sum(ds.map((d) => d.integrated_eur));
     const sb = savingsBase({ year: input.tax_year, glNet, rcmNet: input.rcm_net_eur ?? 0, carryforward: input.carryforward ?? [] });
     const pos = (k: EsDisposal["kind"]) => round2(sum(ds.filter((d) => d.kind === k).map((d) => Math.max(d.integrated_eur, 0))));
@@ -107,7 +110,7 @@ export const esSavingsGains = defineTool({
         "Territorio común only; País Vasco and Navarra have their own IRPF.",
         "Assumes the mínimo personal y familiar is used up by the general base; with low other income the real tax can be lower.",
         "Withholding already paid on dividends/interest is not deducted from the estimate.",
-        `Repurchase rule (art. 33.5 f) applied to securities with a ±${REPURCHASE_MONTHS}-month window; the pro-rata split of a partly deferred loss follows the AEAT Manual counting rules.`,
+        `Repurchase rule (art. 33.5 f) applied to securities with a ±${REPURCHASE_MONTHS}-month window; repurchased units are counted as in the AEAT Manual, and splitting a partly deferred loss pro rata is our interpretation. Unlisted securities have a 1-year window (art. 33.5 g) that is not applied.`,
         `Negative balances carry forward ${CARRY_YEARS} years (art. 49.2).`,
         "ECB reference rates are used for currency conversion; AEAT does not prescribe a source.",
       ],

@@ -48,6 +48,35 @@ describe("de_capital_gains: Abgeltungsteuer (§20, §32d EStG, SolZG)", () => {
   });
 });
 
+describe("de_capital_gains: review fixes", () => {
+  it("review #4: kind is required", async () => {
+    const r = await run({ tax_year: 2025, trades: [{ date: "2025-01-10", side: "buy", asset: "BTC", quantity: 1, price: 1, currency: "EUR" }] });
+    expect(r).toMatchObject({ ok: false, error: "invalid_input" });
+  });
+  it("review #3: crypto FIFO per wallet when wallets are given", async () => {
+    const r = await run({ tax_year: 2025, personal_marginal_rate: 0.42, trades: [
+      { ...tr("2024-01-10", "buy", "BTC", 1, 30000, "crypto"), wallet: "A" },
+      { ...tr("2025-03-01", "buy", "BTC", 1, 40000, "crypto"), wallet: "B" },
+      { ...tr("2025-09-01", "sell", "BTC", 1, 50000, "crypto"), wallet: "B" },
+    ] });
+    expect(r.data.disposals[0]).toMatchObject({ asset: "BTC", wallet: "B", crypto_exempt: false, gain_eur: 10000 });
+    expect(r.data.crypto).toMatchObject({ taxable_eur: 10000, tax_estimate_eur: 4200 });
+  });
+  it("review #5: Vorabpauschalen received on the first working day of tax_year are taxed after Teilfreistellung", async () => {
+    const r = await run({ tax_year: 2025, trades: [tr("2025-01-10", "buy", "SAP", 10, 100), tr("2025-09-01", "sell", "SAP", 10, 300)],
+      vorabpauschalen: [{ fund: "IWDA", kind: "equity_fund", amount_eur: 1000 }] });
+    expect(r.data.capital).toMatchObject({ share_pot_eur: 2000, general_pot_eur: 700, taxable_eur: 1700, tax_estimate_eur: 448.38 });
+  });
+  it("review #6: dividends and interest use the Sparer-Pauschbetrag first", async () => {
+    const r = await run({ tax_year: 2025, other_capital_income_eur: 1000, trades: [tr("2025-01-10", "buy", "SAP", 10, 100), tr("2025-09-01", "sell", "SAP", 10, 400)] });
+    expect(r.data.capital).toMatchObject({ taxable_eur: 3000, tax_estimate_eur: 791.25 });
+  });
+  it("review #6: allowance already used at a German bank is not applied again", async () => {
+    const r = await run({ tax_year: 2025, sparer_used_eur: 1000, trades: [tr("2025-01-10", "buy", "SAP", 10, 100), tr("2025-09-01", "sell", "SAP", 10, 400)] });
+    expect(r.data.capital).toMatchObject({ sparer_pauschbetrag_eur: 0, taxable_eur: 3000 });
+  });
+});
+
 describe("de_capital_gains: private crypto sales (§23 EStG)", () => {
   it("net short-term crypto gain below 1,000 is tax-free (Freigrenze)", async () => {
     const r = await run({ tax_year: 2025, personal_marginal_rate: 0.42, trades: [tr("2025-01-10", "buy", "BTC", 1, 10000, "crypto"), tr("2025-06-02", "sell", "BTC", 1, 10999.99, "crypto")] });

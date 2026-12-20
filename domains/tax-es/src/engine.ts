@@ -9,9 +9,9 @@ export interface EsDisposal {
   cost_eur: number; proceeds_eur: number;
   /** proceeds − cost of this sale. */
   gain_eur: number;
-  /** Losses deferred earlier (art. 33.5 f) and attached to the shares sold now. */
+  /** Losses deferred earlier (art. 33.5 f) attached to the shares sold now and released by this definitive sale. */
   released_deferred_eur: number;
-  /** Part of the loss not integrated now because of a repurchase (art. 33.5 f). */
+  /** Loss (own or carried from earlier sales) not integrated now because of a repurchase; moves to the repurchased shares. */
   loss_deferred_eur: number;
   /** What enters the savings base this year: gain + released − deferred. */
   integrated_eur: number;
@@ -55,27 +55,37 @@ export function runEngine(trades: EurTrade[]): EsDisposal[] | { error: "insuffic
       if (lot.qty <= EPS) q.shift();
     }
     const gain = proceeds - cost;
-    const candidate = gain + released;
-    let deferred = 0;
-    if (t.kind === "security" && candidate < -EPS) {
+    // Repurchased units R (art. 33.5 f). They decide both a new deferral and whether earlier deferred losses
+    // attached to the units sold are released: only a definitive sale (no homogeneous buy within ±2 months) releases them.
+    let r = 0;
+    let prevLots: Lot[] = [], postBuys: EurTrade[] = [];
+    if (t.kind === "security" && (gain < -EPS || released < -EPS)) {
       const from = addMonths(t.date, -REPURCHASE_MONTHS), to = addMonths(t.date, REPURCHASE_MONTHS);
-      const prevLots = q.filter((l) => l.date >= from && l.date <= t.date);
+      const before = ordered.slice(0, pos).filter((x) => x.asset === t.asset);
+      const buysInWindow = before.filter((x) => x.side === "buy" && x.date >= from).length;
+      const heldAtStart = before.filter((x) => x.date < from).reduce((s, x) => s + (x.side === "buy" ? x.quantity : -x.quantity), 0);
+      // AEAT Manual: no limitation if there was a single purchase in the prior 2 months and nothing was held when they began.
+      const singleBuyException = buysInWindow === 1 && heldAtStart <= EPS;
+      prevLots = singleBuyException ? [] : q.filter((l) => l.date >= from && l.date <= t.date);
+      postBuys = ordered.slice(pos + 1).filter((x) => x.side === "buy" && x.asset === t.asset && x.date <= to);
       const prevQty = prevLots.reduce((s, l) => s + l.qty, 0);
-      const postBuys = ordered.slice(pos + 1).filter((x) => x.side === "buy" && x.asset === t.asset && x.date <= to);
       const postQty = postBuys.reduce((s, x) => s + x.quantity, 0);
-      const r = Math.min(t.quantity, prevQty + postQty);
-      if (r > EPS) {
-        deferred = (candidate * r) / t.quantity;
-        const perUnit = deferred / r;
-        let toAttach = r;
-        for (const l of prevLots) { const u = Math.min(l.qty, toAttach); l.deferred += perUnit * u; toAttach -= u; if (toAttach <= EPS) break; }
-        for (const b of postBuys) { if (toAttach <= EPS) break; const u = Math.min(b.quantity, toAttach); pending.set(b.i, (pending.get(b.i) ?? 0) + perUnit * u); toAttach -= u; }
-      }
+      r = Math.min(t.quantity, prevQty + postQty);
+    }
+    const ratio = r / t.quantity;
+    // The part of (own loss + attached deferred loss) that belongs to repurchased units moves to them; gains are never deferred.
+    const carried = (Math.min(gain, 0) + released) * ratio;
+    const releasedNow = released * (1 - ratio);
+    if (r > EPS && carried < -EPS) {
+      const perUnit = carried / r;
+      let toAttach = r;
+      for (const l of prevLots) { const u = Math.min(l.qty, toAttach); l.deferred += perUnit * u; toAttach -= u; if (toAttach <= EPS) break; }
+      for (const b of postBuys) { if (toAttach <= EPS) break; const u = Math.min(b.quantity, toAttach); pending.set(b.i, (pending.get(b.i) ?? 0) + perUnit * u); toAttach -= u; }
     }
     out.push({
       asset: t.asset, kind: t.kind, sell_date: t.date, quantity: t.quantity,
       cost_eur: cost, proceeds_eur: proceeds, gain_eur: gain,
-      released_deferred_eur: released, loss_deferred_eur: deferred, integrated_eur: candidate - deferred, lots: used,
+      released_deferred_eur: releasedNow, loss_deferred_eur: carried, integrated_eur: gain + released - carried, lots: used,
     });
   }
   return out;

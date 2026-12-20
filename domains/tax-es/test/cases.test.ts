@@ -14,7 +14,7 @@ async function run(input: unknown) {
 }
 type K = "security" | "crypto";
 const tr = (date: string, side: "buy" | "sell", asset: string, quantity: number, price: number, extra: { fees?: number; kind?: K; swap_id?: string } = {}) =>
-  ({ date, side, asset, quantity, price, currency: "EUR", ...extra });
+  ({ date, side, asset, quantity, price, currency: "EUR", kind: "security" as K, ...extra });
 
 describe("savings scale (art. 66.1 + 76 LIRPF)", () => {
   it("ES-3: 60,000 → 12,680 in every year", () => {
@@ -99,6 +99,25 @@ describe("es_savings_gains", () => {
   });
   it("a swap_id needs exactly one sell and one buy on the same date", async () => {
     const r = await run({ tax_year: 2025, trades: [tr("2025-01-10", "buy", "BTC", 1, 40000, { kind: "crypto" }), tr("2025-06-01", "sell", "BTC", 1, 60000, { kind: "crypto", swap_id: "s1" })] });
+    expect(r).toMatchObject({ ok: false, error: "invalid_input" });
+  });
+  it("review #1: a deferred loss stays deferred when the repurchased shares are sold and bought again within 2 months", async () => {
+    const r = await run({ tax_year: 2026, trades: [
+      tr("2015-05-25", "buy", "TSA", 1000, 16.8), tr("2025-07-16", "sell", "TSA", 1000, 12), tr("2025-08-16", "buy", "TSA", 1000, 16.5),
+      tr("2026-03-02", "sell", "TSA", 1000, 21.5), tr("2026-03-10", "buy", "TSA", 1000, 21),
+    ] });
+    expect(r.data.disposals[0]).toMatchObject({ gain_eur: 5000, released_deferred_eur: 0, loss_deferred_eur: -4800, integrated_eur: 5000 });
+  });
+  it("review #2: no deferral when the only buy in the prior 2 months is the one being sold and nothing was held before", async () => {
+    const r = await run({ tax_year: 2025, trades: [tr("2025-03-01", "buy", "X", 100, 10), tr("2025-04-01", "sell", "X", 50, 8)] });
+    expect(r.data.disposals[0]).toMatchObject({ gain_eur: -100, loss_deferred_eur: 0, integrated_eur: -100 });
+  });
+  it("two buys in the prior 2 months keep the repurchase rule", async () => {
+    const r = await run({ tax_year: 2025, trades: [tr("2025-03-01", "buy", "X", 50, 10), tr("2025-03-15", "buy", "X", 50, 10), tr("2025-04-01", "sell", "X", 50, 8)] });
+    expect(r.data.disposals[0]).toMatchObject({ gain_eur: -100, loss_deferred_eur: -100, integrated_eur: 0 });
+  });
+  it("kind is required, so crypto is never treated as a security by default", async () => {
+    const r = await run({ tax_year: 2025, trades: [{ date: "2025-01-10", side: "buy", asset: "BTC", quantity: 1, price: 1, currency: "EUR" }] });
     expect(r).toMatchObject({ ok: false, error: "invalid_input" });
   });
   it("rejects tax years without verified rules", async () => {

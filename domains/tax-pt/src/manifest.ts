@@ -17,6 +17,7 @@ const ecbOf = (ctx: { services: Record<string, unknown> }) => ctx.services.ecb a
 
 export const ptCapitalGains = defineTool({
   name: "pt_capital_gains",
+  example: { tax_year: 2025, trades: [{ date: "2024-03-04", side: "buy", asset: "VWCE", quantity: 20, price: 110, currency: "EUR" }, { date: "2025-06-02", side: "sell", asset: "VWCE", quantity: 20, price: 128.5, currency: "EUR" }] },
   title: "Portugal capital gains tax (stocks/ETFs)",
   priceSats: 500,
   description:
@@ -47,6 +48,7 @@ export const ptCapitalGains = defineTool({
 
 export const ptCryptoGains = defineTool({
   name: "pt_crypto_gains",
+  example: { tax_year: 2025, trades: [{ date: "2025-01-15", side: "buy", asset: "BTC", quantity: 0.05, price: 90000, currency: "EUR" }, { date: "2025-08-20", side: "sell", asset: "BTC", quantity: 0.05, price: 100000, currency: "EUR" }] },
   title: "Portugal crypto gains tax",
   priceSats: 300,
   description:

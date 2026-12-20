@@ -3,7 +3,7 @@ import type { Settings } from "../settings.ts";
 
 export type Outcome =
   | "paid" | "credits" | "trial" | "free" | "challenge" | "error"
-  | "blocked" | "rate_limited" | "invalid" | "disabled" | "payments_unavailable" | "payment_invalid" | "not_covered";
+  | "example" | "blocked" | "rate_limited" | "invalid" | "disabled" | "payments_unavailable" | "payment_invalid" | "not_covered";
 
 export interface CallEvent {
   /** Only set when CAPTURE_BODIES is on (local dev); links to the captured body. */

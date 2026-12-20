@@ -25,6 +25,7 @@ const truncate4 = (x: number) => Math.floor(x * 10000 + 1e-9) / 10000;
 
 export const nlBox3 = defineTool({
   name: "nl_box3",
+  example: { tax_year: 2025, bank_eur: 20000, other_assets_eur: 150000, debts_eur: 0 },
   title: "Netherlands Box 3 wealth tax",
   priceSats: 300,
   description:

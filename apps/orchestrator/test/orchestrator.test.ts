@@ -22,7 +22,7 @@ describe("MCP endpoints", () => {
   it("lists paid and free tools on /mcp", async () => {
     const { app } = makeApp();
     const r = await rpc(app, "/mcp", "tools/list");
-    expect(r.tools.map((t: any) => t.name).sort()).toEqual(["buy_credits", "get_balance", "get_pricing", "pt_capital_gains", "pt_crypto_gains"]);
+    expect(r.tools.map((t: any) => t.name).sort()).toEqual(["buy_credits", "de_capital_gains", "es_savings_gains", "get_balance", "get_pricing", "nl_box3", "pt_capital_gains", "pt_crypto_gains"]);
     const cg = r.tools.find((t: any) => t.name === "pt_capital_gains");
     expect(cg.description).toMatch(/500 sats via L402/);
     expect(Object.keys(cg.inputSchema.properties)).toEqual(expect.arrayContaining(["tax_year", "trades", "l402", "credits_token"]));
@@ -118,7 +118,7 @@ describe("discovery", () => {
     expect(s.description.length, "MCP registry rejects descriptions over 100 chars").toBeLessThanOrEqual(100);
     expect(s.remotes[0]).toEqual({ type: "streamable-http", url: "https://mcp.trefolio.localhost/mcp" });
     const w = await (await app.request("/.well-known/mcp.json")).json() as any;
-    expect(w.servers.map((x: any) => x.url)).toEqual(["https://mcp.trefolio.localhost/mcp", "https://mcp.trefolio.localhost/mcp/tax-pt"]);
+    expect(w.servers.map((x: any) => x.url)).toEqual(["https://mcp.trefolio.localhost/mcp", ...["tax-pt", "tax-es", "tax-nl", "tax-de"].map((d) => `https://mcp.trefolio.localhost/mcp/${d}`)]);
     expect(w.payment.l402).toBeDefined();
   });
 });

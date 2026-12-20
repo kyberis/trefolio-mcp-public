@@ -68,6 +68,7 @@ describe("settings", () => {
       paymentsEnabled: "on", rateLimitPerMin: "30", invoiceExpirySec: "600", creditsMin: "1000", creditsMax: "50000",
       "enabled.pt_capital_gains": "on", "price.pt_capital_gains": "450", "trial.pt_capital_gains": "1",
       "price.pt_crypto_gains": "300", "trial.pt_crypto_gains": "0",
+      ...Object.fromEntries(["es_savings_gains", "nl_box3", "de_capital_gains"].flatMap((n) => [[`price.${n}`, "500"], [`trial.${n}`, "0"]])),
     });
     expect(r.status).toBe(302);
     const pricing = await (await orch.app.request("/pricing.json")).json() as any;

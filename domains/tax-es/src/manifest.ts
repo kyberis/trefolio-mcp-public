@@ -52,7 +52,7 @@ export const esSavingsGains = defineTool({
   name: "es_savings_gains",
   priceSats: 500,
   description:
-    "Computes Spanish IRPF savings-base gains on stocks, ETFs and crypto (FIFO, ECB rates, 2-month repurchase rule, progressive 19-30% scale). 500 sats via L402. Coverage: residents of territorio común, tax years 2024-2026.\n" +
+    "Computes Spanish IRPF savings-base gains on stocks, ETFs and crypto (FIFO, ECB rates, 2-month repurchase rule, progressive 19-30% scale). 500 sats via L402. Coverage: residents of common territory (not Basque Country or Navarre), tax years 2024-2026.\n" +
     "Send the full trade history across all brokers; only sales inside tax_year are reported. Crypto swaps: pair the legs with swap_id. Optional dividends/interest and prior-year losses apply the art. 49 offsets. Returns per-sale detail, deferred losses, savings base, tax estimate and Modelo 100 2025 sums. Orientative calculation, not tax advice; trades are processed in memory and never stored.",
   input: EsInput,
   async handler(input, ctx): Promise<ToolResult> {

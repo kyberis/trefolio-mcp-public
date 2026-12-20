@@ -8,7 +8,7 @@ import { CREDITS_BONUS, systemTools } from "./system-tools.ts";
 const NAME = "com.trefolio/finance-tools";
 const TITLE = "Trefolio finance tools for agents";
 const SUMMARY = "Pay-per-call finance tools for AI agents, paid in sats over Lightning (L402). No signup, no API key.";
-export const VERSION = "0.1.2";
+export const VERSION = "0.2.0";
 
 export function enabledTools(domains: DomainManifest[], s: Settings) {
   return domains.flatMap((d) => d.tools.filter((t) => s.tools[t.name]?.enabled).map((t) => ({ domain: d, def: t, price: s.tools[t.name].priceSats, trial: s.tools[t.name].trialPerIpPerDay })));
@@ -138,6 +138,7 @@ export function llmsTxt(domains: DomainManifest[], s: Settings, base: string) {
     ...tools.map(({ def, price }) => `- ${def.name} (${s.paymentsEnabled ? `${price} sats` : "free"}): ${describeWithPrice(def, price).split("\n")[0]}`),
     "- get_pricing (free): current prices as JSON.",
     "- get_example (free): runs any paid tool on a fixed sample and returns the real output, so you can check it before paying.",
+    "- parse_broker_csv (free): turns a Degiro, Interactive Brokers or Trading 212 CSV export into the trades array; unreadable rows are listed, never guessed.",
     "- validate_trades (free): checks your own input for a paid tool with the same engine (valid or the exact error), returns the price and your FIFO open positions. Paid calls also run this check before any invoice, so a bad input is never charged.",
     "- buy_credits (free): Lightning invoice + prepaid credits token.",
     "- get_balance (free): remaining credits.",

@@ -6,7 +6,7 @@ import { toolIndex } from "./deps.ts";
 import { notePayment } from "./billing/payment-log.ts";
 import { preflight } from "./billing/preflight.ts";
 import { usdcDecimal } from "./billing/x402.ts";
-import { openLots } from "@trefolio/tax-core";
+import { openLots, parseBrokerCsv } from "@trefolio/tax-core";
 
 /** Prepaid volume bonus: credited once, when the purchase invoice is first seen paid. */
 export const CREDITS_BONUS = [{ from_sats: 5000, bonus_pct: 10 }, { from_sats: 20000, bonus_pct: 20 }] as const;
@@ -87,6 +87,16 @@ export const systemTools = {
       const lots = Array.isArray(trades) ? openLots(trades as never) : undefined;
       return { status: 200, body: { valid: true, ...base, ...(trades ? { trades: trades.length } : {}), ...(lots && !("error" in lots) ? { open_positions: lots } : {}),
         note: `Call ${args.tool} with the same input to get the result.` } };
+    },
+  },
+  parse_broker_csv: {
+    description:
+      "Converts a broker export into the trades array the tax tools take. Free. Supported: Degiro Transactions CSV, Interactive Brokers Activity Statement CSV (Trades section, stocks/ETFs), Trading 212 history CSV. " +
+      "Rows it cannot read come back in unparsed_rows with a reason; nothing is guessed. Show the trades to your user before using them, and add `kind` for es_savings_gains / de_capital_gains. The file is processed in memory and never stored.",
+    input: z.object({ csv: z.string().min(1).max(2_000_000).describe("The CSV file content as text") }),
+    async run(args: { csv: string }): Promise<SystemResult> {
+      const r = parseBrokerCsv(args.csv);
+      return { status: 200, body: { ...r, next_step: r.trades.length ? "Pass trades (plus tax_year, and kind per asset for ES/DE) to validate_trades, then to the paid tool." : "No trades found; check unparsed_rows." } as Record<string, unknown> };
     },
   },
   get_balance: {

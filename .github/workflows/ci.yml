@@ -3,6 +3,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Re-deploy main by hand (Actions tab or `gh workflow run ci --ref main`) if a push run did not start.
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -30,7 +32,7 @@ jobs:
   deploy:
     needs: test
     # Only the canonical private repo deploys; the public mirror has no AWS access.
-    if: github.repository == 'kyberis/trefolio-mcp' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.repository == 'kyberis/trefolio-mcp' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency: { group: deploy-prod, cancel-in-progress: false }
     permissions:

@@ -26,3 +26,13 @@ describe("fifoMatch", () => {
     expect(fifoMatch([t("2025-02-03", "sell", 1, 30), t("2025-03-03", "buy", 1, 10)])).toEqual({ error: "insufficient_lots", asset: "X", sell_date: "2025-02-03" });
   });
 });
+
+describe("addMonths", () => {
+  it("moves by calendar months and clamps to month end", async () => {
+    const { addMonths } = await import("../src/compute.ts");
+    expect(addMonths("2025-07-16", 2)).toBe("2025-09-16");
+    expect(addMonths("2025-07-16", -2)).toBe("2025-05-16");
+    expect(addMonths("2025-12-31", 2)).toBe("2026-02-28");
+    expect(addMonths("2025-01-15", -2)).toBe("2024-11-15");
+  });
+});

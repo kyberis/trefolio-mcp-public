@@ -54,8 +54,8 @@ En el dashboard de Cloudflare → *Zero Trust → Networks → Tunnels → Creat
 2. *Public hostname*: `ln.trefolio.com` → servicio `HTTP` → `phoenixd:9740`.
 
 ```bash
-docker compose -f host/compose.yml up -d
-docker compose -f host/compose.yml logs cloudflared | tail -5   # "Registered tunnel connection"
+docker compose -f host/compose.yml --profile tunnel up -d
+docker compose -f host/compose.yml --profile tunnel logs cloudflared | tail -5   # "Registered tunnel connection"
 ```
 
 `ln.trefolio.com` es el **único** registro proxeado (nube naranja). `mcp` y `backend` van en DNS only.

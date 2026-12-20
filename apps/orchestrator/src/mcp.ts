@@ -9,7 +9,7 @@ import { executeCall, parseAuthorization } from "./billing/gate.ts";
 import { systemTools } from "./system-tools.ts";
 
 const PAYMENT_ARGS = {
-  l402: z.string().optional().describe("macaroon:preimage after paying the invoice from a payment_required error"),
+  l402: z.string().optional().describe("After paying the invoice from a payment_required result: the macaroon (preimage optional, macaroon:preimage also accepted)"),
   credits_token: z.string().optional().describe("Prepaid credits token from buy_credits"),
 };
 
@@ -29,6 +29,7 @@ export async function handleMcp(req: Request, deps: AppDeps, scope: DomainManife
     server.registerTool(
       def.name,
       {
+        ...(def.title ? { title: def.title } : {}),
         description: describeWithPrice(def, settings.paymentsEnabled ? price : 0),
         inputSchema: { ...def.input.shape, ...PAYMENT_ARGS },
         annotations: { readOnlyHint: true, openWorldHint: false },

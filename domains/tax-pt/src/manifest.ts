@@ -17,6 +17,7 @@ const ecbOf = (ctx: { services: Record<string, unknown> }) => ctx.services.ecb a
 
 export const ptCapitalGains = defineTool({
   name: "pt_capital_gains",
+  title: "Portugal capital gains tax (stocks/ETFs)",
   priceSats: 500,
   description:
     "Computes Portuguese capital gains on stocks and ETFs (FIFO, ECB rates) with totals for IRS annexes G and J. 500 sats via L402. Coverage: any listed security, any ECB currency.\n" +
@@ -46,6 +47,7 @@ export const ptCapitalGains = defineTool({
 
 export const ptCryptoGains = defineTool({
   name: "pt_crypto_gains",
+  title: "Portugal crypto gains tax",
   priceSats: 300,
   description:
     "Computes Portuguese crypto gains: sales held 365+ days are excluded, shorter holdings taxed at 28%. 300 sats via L402. Coverage: any crypto asset priced in an ECB currency.\n" +

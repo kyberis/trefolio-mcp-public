@@ -50,6 +50,7 @@ function applySwaps(trades: EurTrade[], raw: z.infer<typeof EsTrade>[]): string 
 
 export const esSavingsGains = defineTool({
   name: "es_savings_gains",
+  title: "Spain IRPF savings gains (stocks, ETFs, crypto)",
   priceSats: 500,
   description:
     "Computes Spanish IRPF savings-base gains on stocks, ETFs and crypto (FIFO, ECB rates, 2-month repurchase rule, progressive 19-30% scale). 500 sats via L402. Coverage: residents of common territory (not Basque Country or Navarre), tax years 2024-2026.\n" +

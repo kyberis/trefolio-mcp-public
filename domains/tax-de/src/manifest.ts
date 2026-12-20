@@ -27,6 +27,7 @@ const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
 
 export const deCapitalGains = defineTool({
   name: "de_capital_gains",
+  title: "Germany capital gains tax (stocks, funds, crypto)",
   priceSats: 500,
   description:
     "Computes German tax on stock, ETF and bond gains (25% Abgeltungsteuer + 5.5% Soli, share-loss pot, fund Teilfreistellung) and on private crypto sales (1-year rule, 1,000 EUR Freigrenze). 500 sats via L402. Coverage: tax years 2024-2026.\n" +

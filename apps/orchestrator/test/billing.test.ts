@@ -116,7 +116,7 @@ describe("L402 inside MCP", () => {
     const { app, lightning } = makeApp();
     const first = await callTool(app, "pt_crypto_gains", capitalGainsArgs);
     expect(first.isError).toBe(true);
-    expect(first.json).toMatchObject({ error: "payment_required", price_sats: 300, how_to_pay: "Pay the invoice, then call again with l402 = macaroon:preimage" });
+    expect(first.json).toMatchObject({ error: "payment_required", price_sats: 300, });
     const pre = lightning.pay(hashOf(first.json.macaroon));
     const second = await callTool(app, "pt_crypto_gains", { ...capitalGainsArgs, l402: `${first.json.macaroon}:${pre}` });
     expect(second.isError).toBe(false);
@@ -244,5 +244,36 @@ describe("payment alert log line", () => {
       { event: "payment", tool: "buy_credits", sats: 1000, method: "credits_purchase" },
     ]);
     expect(cap.lines.join("\n")).not.toContain("AAPL");
+  });
+});
+
+describe("pay without a preimage (phone wallets)", () => {
+  it("accepts the macaroon alone once the node reports the invoice paid, exactly once", async () => {
+    const { app, lightning } = makeApp();
+    const first = await rest(app, "pt_capital_gains", capitalGainsArgs);
+    const { macaroon } = parseChallenge(first.res);
+    const early = await rest(app, "pt_capital_gains", capitalGainsArgs, { authorization: `L402 ${macaroon}` });
+    expect(early.body).toMatchObject({ error: "payment_invalid", message: "invoice is not paid yet" });
+    lightning.pay(hashOf(macaroon));
+    const ok = await rest(app, "pt_capital_gains", capitalGainsArgs, { authorization: `L402 ${macaroon}` });
+    expect(ok.res.status).toBe(200);
+    const again = await rest(app, "pt_capital_gains", capitalGainsArgs, { authorization: `L402 ${macaroon}:` });
+    expect(again.body.error).toBe("payment_invalid");
+  });
+  it("over MCP the l402 argument can be just the macaroon", async () => {
+    const { app, lightning } = makeApp();
+    const c = await callTool(app, "pt_crypto_gains", capitalGainsArgs);
+    lightning.pay(hashOf(c.json.macaroon));
+    const r = await callTool(app, "pt_crypto_gains", { ...capitalGainsArgs, l402: c.json.macaroon });
+    expect(r.isError).toBe(false);
+  });
+  it("the invoice response tells a person how to pay from any wallet", async () => {
+    const { app } = makeApp();
+    const c = await callTool(app, "pt_crypto_gains", capitalGainsArgs);
+    expect(c.isError).toBe(true);
+    expect(c.json.lightning_uri).toBe(`lightning:${c.json.invoice}`);
+    expect(c.json.how_to_pay).toMatch(/show (this|the) invoice to your user/i);
+    expect(c.json.how_to_pay).toMatch(/l402 = macaroon/);
+    expect(c.json.how_to_pay).toMatch(/preimage is optional/i);
   });
 });

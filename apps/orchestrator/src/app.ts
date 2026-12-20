@@ -3,6 +3,7 @@ import { originAllowed } from "@trefolio/platform";
 import type { AppDeps } from "./deps.ts";
 import { executeCall, parseAuthorization } from "./billing/gate.ts";
 import { handleMcp } from "./mcp.ts";
+import { trafficMiddleware } from "./traffic.ts";
 import { llmsTxt, openApiDoc, pricingDoc, PRIVACY, serverJson, wellKnown } from "./discovery.ts";
 
 const CACHE = { "Cache-Control": "public, max-age=60" };
@@ -12,9 +13,10 @@ export function createOrchestrator(deps: AppDeps) {
   const base = deps.config.publicBaseUrl;
 
   app.get("/healthz", (c) => c.json({ ok: true }));
+  app.use("*", trafficMiddleware(deps));
   // Only CloudFront knows the origin secret; direct hits on the Function URL are refused before any work.
   app.use("*", async (c, next) => {
-    if (!originAllowed(deps.config.originVerify, c.req.header("x-origin-verify"))) return c.json({ error: "forbidden" }, 403);
+    if (!originAllowed(deps.config.originVerify, c.req.header("x-origin-verify"))) return c.json({ error: "forbidden" }, 403, { "x-trefolio-refused": "origin" });
     await next();
   });
   app.get("/pricing.json", async (c) => c.json(pricingDoc(deps.domains, await deps.settings.get(), base), 200, CACHE));

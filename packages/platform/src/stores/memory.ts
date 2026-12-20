@@ -1,5 +1,5 @@
-import type { CallBody, CallEvent, ClientRecord, CreditsState, DayStats, PaymentEvent, Stores } from "./types.ts";
-import { newCreditsToken, PAID_OUTCOMES } from "./types.ts";
+import type { CallBody, CallEvent, ClientRecord, CreditsState, DayStats, HitEvent, PaymentEvent, Stores, TrafficAgent, TrafficDay } from "./types.ts";
+import { newCreditsToken, PAID_OUTCOMES, TRAFFIC_UNIQUE_CAP } from "./types.ts";
 import type { Settings } from "../settings.ts";
 
 type Credit = { status: "pending" | "active"; paymentHash: string; amount: number; balance: number };
@@ -16,6 +16,8 @@ export class MemoryStores implements Stores {
   days = new Map<string, DayStats>();
   bodies = new Map<string, CallBody>();
   bodyTtl = new Map<string, number>();
+  trafficDays = new Map<string, TrafficDay & { seen: Set<string> }>();
+  agents = new Map<string, TrafficAgent>();
 
   async claimPreimage(h: string) {
     if (this.preimages.has(h)) return false;
@@ -109,4 +111,33 @@ export class MemoryStores implements Stores {
   async stats(from: string, to: string) {
     return [...this.days.values()].filter((d) => d.day >= from && d.day <= to).sort((a, b) => a.day.localeCompare(b.day));
   }
+
+  async recordHit(e: HitEvent) {
+    const day = e.at.slice(0, 10);
+    const d = this.trafficDays.get(day) ?? { day, requests: 0, uniqueClients: 0, routes: {}, statuses: {}, seen: new Set<string>() };
+    d.requests++;
+    d.routes[e.route] = (d.routes[e.route] ?? 0) + 1;
+    const sc = `${Math.floor(e.status / 100)}xx`;
+    d.statuses[sc] = (d.statuses[sc] ?? 0) + 1;
+    if (d.seen.size < TRAFFIC_UNIQUE_CAP) d.seen.add(e.client);
+    d.uniqueClients = d.seen.size;
+    this.trafficDays.set(day, d);
+    const ua = e.userAgent.slice(0, 200);
+    const key = `${day}|${ua}`;
+    const a = this.agents.get(key) ?? { userAgent: ua, requests: 0, firstSeen: e.at, lastSeen: e.at, routes: [] };
+    a.requests++;
+    if (e.at < a.firstSeen) a.firstSeen = e.at;
+    if (e.at > a.lastSeen) a.lastSeen = e.at;
+    if (!a.routes.includes(e.route)) a.routes.push(e.route);
+    this.agents.set(key, a);
+  }
+  async traffic(from: string, to: string) {
+    return [...this.trafficDays.values()].filter((d) => d.day >= from && d.day <= to).sort((a, b) => a.day.localeCompare(b.day))
+      .map(({ seen: _seen, ...d }) => structuredClone(d));
+  }
+  async trafficAgents(day: string) {
+    return [...this.agents.entries()].filter(([k]) => k.startsWith(`${day}|`)).map(([, a]) => structuredClone(a)).sort(byRequests);
+  }
 }
+
+export const byRequests = (a: TrafficAgent, b: TrafficAgent) => b.requests - a.requests || (a.userAgent < b.userAgent ? -1 : 1);

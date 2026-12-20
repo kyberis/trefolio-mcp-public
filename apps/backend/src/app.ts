@@ -72,6 +72,8 @@ export function createBackend(deps: BackendDeps) {
     const today = await deps.stores.listCalls(dayOf(now), 1000);
     const clients = await deps.stores.listClients();
     const t = sum(stats);
+    const traffic = await deps.stores.traffic(minusDays(now, 29), dayOf(now));
+    const visits = traffic.reduce((a, d) => a + d.requests, 0);
     const since = minusDays(now, 29);
     const active = clients.filter((x) => x.lastSeen.slice(0, 10) >= since);
     const payers = active.filter((x) => x.paidCalls > 0);
@@ -86,6 +88,7 @@ export function createBackend(deps: BackendDeps) {
     return c.html(layout("Resumen", html`
       <h2>Últimos 30 días</h2>
       <div class="cards">
+        <div class="card"><a href="/traffic">Visitas al MCP</a><div>${num(visits)}</div></div>
         <div class="card">Llamadas<div>${num(t.calls)}</div></div>
         <div class="card">Llamadas pagas<div>${num(t.paidCalls)}</div></div>
         <div class="card">Sats cobrados<div>${num(t.sats)}</div></div>
@@ -104,6 +107,30 @@ export function createBackend(deps: BackendDeps) {
       <h3>Por día</h3>
       <table><tr><th>Día</th><th class="num">Llamadas</th><th class="num">Pagas</th><th class="num">Sats</th><th class="num">Latencia media (ms)</th></tr>
       ${[...stats].reverse().map((d) => html`<tr><td><a href="/calls?day=${d.day}">${d.day}</a></td><td class="num">${num(d.calls)}</td><td class="num">${num(d.paidCalls)}</td><td class="num">${num(d.sats)}</td><td class="num">${num(d.calls ? Math.round(d.latencyMsSum / d.calls) : 0)}</td></tr>`)}</table>
+    `));
+  });
+
+  app.get("/traffic", async (c) => {
+    const now = deps.now();
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(c.req.query("day") ?? "") ? c.req.query("day")! : dayOf(now);
+    const days = [...(await deps.stores.traffic(minusDays(now, 29), dayOf(now)))].reverse();
+    const agents = await deps.stores.trafficAgents(day);
+    const routes = new Map<string, number>();
+    for (const d of days) for (const [k, v] of Object.entries(d.routes)) routes.set(k, (routes.get(k) ?? 0) + v);
+    const mcp = (d: { routes: Record<string, number> }, m: string) => d.routes[`mcp:${m}`] ?? 0;
+    const restCalls = (d: { routes: Record<string, number> }) => Object.entries(d.routes).filter(([k]) => k.startsWith("rest:")).reduce((a, [, v]) => a + v, 0);
+    return c.html(layout("Tráfico", html`
+      <h2>Tráfico al MCP (30 días)</h2>
+      <p class="muted">Cada pedido a mcp.trefolio.com, también los que no llaman herramientas (descubrimiento, <code>initialize</code>, <code>tools/list</code>). Se guarda solo una etiqueta de ruta fija, el estado HTTP, el hash de la IP y el User-Agent; nunca los datos enviados. Se borra a los 90 días.</p>
+      <table><tr><th>Día</th><th class="num">Pedidos</th><th class="num">Clientes únicos</th><th class="num">initialize</th><th class="num">tools/list</th><th class="num">tools/call</th><th class="num">REST /v1</th><th class="num">4xx</th><th class="num">5xx</th></tr>
+      ${days.map((d) => html`<tr><td><a href="/traffic?day=${d.day}">${d.day}</a></td><td class="num">${num(d.requests)}</td><td class="num">${num(d.uniqueClients)}</td><td class="num">${num(mcp(d, "initialize"))}</td><td class="num">${num(mcp(d, "tools/list"))}</td><td class="num">${num(mcp(d, "tools/call"))}</td><td class="num">${num(restCalls(d))}</td><td class="num">${num(d.statuses["4xx"] ?? 0)}</td><td class="num">${num(d.statuses["5xx"] ?? 0)}</td></tr>`)}</table>
+      <h3>Por ruta</h3>
+      <table><tr><th>Ruta</th><th class="num">Pedidos</th></tr>
+      ${[...routes.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => html`<tr><td><code>${k}</code></td><td class="num">${num(v)}</td></tr>`)}</table>
+      <h3>Agentes del ${day}</h3>
+      <form><input type="date" name="day" value="${day}"> <button>Ver</button></form>
+      <table><tr><th>User-Agent</th><th class="num">Pedidos</th><th>Primero</th><th>Último</th><th>Rutas</th></tr>
+      ${agents.map((a) => html`<tr><td>${a.userAgent || "(vacío)"}</td><td class="num">${num(a.requests)}</td><td>${a.firstSeen.slice(11, 19)}</td><td>${a.lastSeen.slice(11, 19)}</td><td><code>${[...a.routes].sort().join(", ")}</code></td></tr>`)}</table>
     `));
   });
 

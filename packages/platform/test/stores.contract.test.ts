@@ -55,6 +55,24 @@ describe.each(impls)("Stores contract (%s)", (_name, make) => {
     expect(await s.getSettings()).toEqual(st);
   });
 
+  it("records request traffic per day and per user agent without inputs", async () => {
+    const hit = (at: string, route: string, status: number, client: string, userAgent: string) => s.recordHit({ at, route, status, client, userAgent });
+    await Promise.all([
+      hit("2026-12-18T09:00:00.000Z", "mcp:initialize", 200, "ip:a", "claude-code/2.1"),
+      hit("2026-12-18T09:00:01.000Z", "mcp:tools/list", 200, "ip:a", "claude-code/2.1"),
+      hit("2026-12-18T09:05:00.000Z", "doc:llms.txt", 200, "ip:b", "GPTBot/1.0"),
+      hit("2026-12-18T09:06:00.000Z", "other", 404, "ip:b", "GPTBot/1.0"),
+    ]);
+    const [d] = await s.traffic("2026-12-18", "2026-12-18");
+    expect(d).toEqual({ day: "2026-12-18", requests: 4, uniqueClients: 2, routes: { "mcp:initialize": 1, "mcp:tools/list": 1, "doc:llms.txt": 1, other: 1 }, statuses: { "2xx": 3, "4xx": 1 } });
+    const agents = await s.trafficAgents("2026-12-18");
+    expect(agents.map((a) => `${a.userAgent}=${a.requests}`).sort()).toEqual(["GPTBot/1.0=2", "claude-code/2.1=2"]);
+    const cc = agents.find((a) => a.userAgent === "claude-code/2.1")!;
+    expect(cc).toMatchObject({ firstSeen: "2026-12-18T09:00:00.000Z", lastSeen: "2026-12-18T09:00:01.000Z" });
+    expect([...cc.routes].sort()).toEqual(["mcp:initialize", "mcp:tools/list"]);
+    expect(await s.traffic("2026-12-17", "2026-12-17")).toEqual([]);
+  });
+
   it("records calls into clients, per-day stats and recent lists", async () => {
     const base = { tool: "pt_crypto_gains", client: "ip:abc", latencyMs: 12, userAgent: "agent/1" };
     await Promise.all([

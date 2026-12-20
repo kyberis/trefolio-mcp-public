@@ -3,6 +3,8 @@ on:
   pull_request:
   push:
     branches: [main]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -22,3 +24,31 @@ jobs:
       - run: npx -w infra cdk synth --quiet -c alertEmail=ci@example.com
       - uses: actions/upload-artifact@v4
         with: { name: lambda-dist, path: dist/ }
+
+  # Every push to main that passes the tests is deployed to production.
+  # Needs repo secrets AWS_DEPLOY_ROLE_ARN (output of TrefolioMcpDeploy) and ALERT_EMAIL.
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: { group: deploy-prod, cancel-in-progress: false }
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - name: Check deploy secrets
+        env: { ROLE: "${{ secrets.AWS_DEPLOY_ROLE_ARN }}", ALERT_EMAIL: "${{ secrets.ALERT_EMAIL }}" }
+        run: test -n "$ROLE" && test -n "$ALERT_EMAIL" || { echo "Set repo secrets AWS_DEPLOY_ROLE_ARN and ALERT_EMAIL"; exit 1; }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: trefolio-mcp-deploy-${{ github.run_id }}
+          aws-region: eu-west-1
+      - name: cdk deploy
+        env: { ALERT_EMAIL: "${{ secrets.ALERT_EMAIL }}" }
+        run: npx -w infra cdk deploy TrefolioMcpCerts TrefolioMcp --require-approval never --progress events -c alertEmail="$ALERT_EMAIL"

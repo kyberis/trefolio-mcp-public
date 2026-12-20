@@ -137,6 +137,24 @@ AWS_PROFILE=trefolio ALERT_EMAIL=<email de alertas> npm run infra:deploy -- -c o
 
 El `originVersion` nuevo fuerza entornos Lambda nuevos, que leen el secreto nuevo. Sin él, las Lambdas ya calientes seguirían esperando el valor viejo y responderían 403 hasta reciclarse (puede tardar horas). Igual hay unos minutos de 403 mientras CloudFront propaga el cambio: rota en un horario tranquilo.
 
+## Despliegue automático (GitHub Actions)
+
+Cada push a `main` que pasa las pruebas se despliega solo (job `deploy` de `.github/workflows/ci.yml`). GitHub entra a AWS por OIDC, sin claves guardadas: el rol `trefolio-mcp-github-deploy` solo lo puede asumir un workflow de `kyberis/trefolio-mcp` en `main`, por una hora, y solo puede asumir los roles del bootstrap de CDK. CI despliega `TrefolioMcpCerts` y `TrefolioMcp`; nunca el stack del rol.
+
+Puesta en marcha (una vez):
+
+1. Desplegar el stack del rol desde tu Terminal (crea IAM): `npm run infra:deploy` ya lo incluye (`--all`). Anotá el output `TrefolioMcpDeploy.DeployRoleArn`.
+2. Cargar dos secrets en el repo:
+   ```bash
+   gh secret set AWS_DEPLOY_ROLE_ARN --repo kyberis/trefolio-mcp   # pegá el DeployRoleArn
+   gh secret set ALERT_EMAIL --repo kyberis/trefolio-mcp           # el email de alertas
+   ```
+3. Mergear a `main`. El job `deploy` aparece en la pestaña Actions.
+
+Si el repo cambia de nombre, redesplegá el stack con `-c githubRepo=owner/nuevo-nombre`.
+
+Lo que CI no toca: phoenixd en la Mac, los secretos de SSM y los registros de Cloudflare.
+
 ## Corte por costo (kill switch)
 
 Si el gasto real del mes pasa **10 USD**, AWS Budgets publica en el topic `CostKillSwitch`. Una Lambda pone en 0 la concurrencia de las dos funciones y el servicio deja de responder (CloudFront devuelve errores, sin invocar Lambda). Llega un mail a la dirección de alertas.

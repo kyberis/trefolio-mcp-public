@@ -1,5 +1,6 @@
 import type { App } from "aws-cdk-lib";
 import { CertsStack } from "./certs-stack.ts";
+import { DeployStack } from "./deploy-stack.ts";
 import { PlatformStack } from "./platform-stack.ts";
 
 export interface AppOptions {
@@ -11,6 +12,7 @@ export interface AppOptions {
   distDir: string;
   reservedConcurrency?: number;
   originVersion?: string;
+  githubRepo?: string;
 }
 
 export function buildApp(app: App, o: AppOptions) {
@@ -32,5 +34,10 @@ export function buildApp(app: App, o: AppOptions) {
     originVersion: o.originVersion,
   });
   platform.addDependency(certs);
-  return { certs, platform };
+  const deploy = new DeployStack(app, "TrefolioMcpDeploy", {
+    env: { account: o.account, region: o.region },
+    githubRepo: o.githubRepo ?? "kyberis/trefolio-mcp",
+    branch: "main",
+  });
+  return { certs, platform, deploy };
 }

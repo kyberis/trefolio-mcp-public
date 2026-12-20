@@ -4,7 +4,7 @@ import { toolIndex } from "./deps.ts";
 import { systemTools } from "./system-tools.ts";
 import { clientIp, ipClientId } from "./ids.ts";
 
-const DOCS = new Set(["/", "/llms.txt", "/pricing.json", "/openapi.json", "/server.json", "/.well-known/mcp.json", "/.well-known/402index-verify.txt", "/privacy"]);
+const DOCS = new Set(["/", "/llms.txt", "/pricing.json", "/openapi.json", "/server.json", "/.well-known/mcp.json", "/.well-known/402index-verify.txt", "/privacy", "/robots.txt", "/sitemap.xml", "/tools"]);
 const MCP_METHODS = new Set([
   "initialize", "notifications/initialized", "ping", "tools/list", "tools/call",
   "resources/list", "resources/templates/list", "prompts/list", "logging/setLevel",
@@ -27,6 +27,8 @@ export async function routeOf(req: Request, path: string, known: Set<string>): P
   if (path === "/mcp" || /^\/mcp\/[a-z0-9-]+$/.test(path)) return `mcp:${await mcpMethod(req)}`;
   const rest = /^\/v1\/([A-Za-z0-9_]+)$/.exec(path);
   if (rest) return `rest:${known.has(rest[1]) ? rest[1] : "unknown"}`;
+  const page = /^\/tools\/([a-z0-9_]+)$/.exec(path);
+  if (page) return known.has(page[1]) ? `doc:tools/${page[1]}` : "other";
   if (DOCS.has(path)) return path === "/" ? "doc:root" : `doc:${path.slice(1)}`;
   return "other";
 }

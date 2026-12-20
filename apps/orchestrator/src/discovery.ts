@@ -7,7 +7,7 @@ import { systemTools } from "./system-tools.ts";
 const NAME = "com.trefolio/finance-tools";
 const TITLE = "Trefolio finance tools for agents";
 const SUMMARY = "Pay-per-call finance tools for AI agents, paid in sats over Lightning (L402). No signup, no API key.";
-export const VERSION = "0.1.1";
+export const VERSION = "0.1.2";
 
 export function enabledTools(domains: DomainManifest[], s: Settings) {
   return domains.flatMap((d) => d.tools.filter((t) => s.tools[t.name]?.enabled).map((t) => ({ domain: d, def: t, price: s.tools[t.name].priceSats, trial: s.tools[t.name].trialPerIpPerDay })));

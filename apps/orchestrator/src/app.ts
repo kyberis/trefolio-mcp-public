@@ -4,7 +4,8 @@ import type { AppDeps } from "./deps.ts";
 import { executeCall, parseAuthorization } from "./billing/gate.ts";
 import { handleMcp } from "./mcp.ts";
 import { trafficMiddleware } from "./traffic.ts";
-import { INDEX402_VERIFY_HASH, llmsTxt, openApiDoc, pricingDoc, PRIVACY, serverJson, wellKnown } from "./discovery.ts";
+import { robotsTxt, sitemapXml, toolPage, toolsIndexPage } from "./pages.ts";
+import { enabledTools, INDEX402_VERIFY_HASH, llmsTxt, openApiDoc, pricingDoc, PRIVACY, serverJson, wellKnown } from "./discovery.ts";
 
 const CACHE = { "Cache-Control": "public, max-age=60" };
 
@@ -25,6 +26,14 @@ export function createOrchestrator(deps: AppDeps) {
   app.get("/.well-known/mcp.json", async (c) => c.json(wellKnown(deps.domains, await deps.settings.get(), base), 200, CACHE));
   app.get("/llms.txt", async (c) => c.text(llmsTxt(deps.domains, await deps.settings.get(), base), 200, CACHE));
   app.get("/privacy", (c) => c.text(PRIVACY, 200, CACHE));
+  app.get("/robots.txt", (c) => c.text(robotsTxt(base), 200, CACHE));
+  app.get("/sitemap.xml", async (c) => c.body(sitemapXml(deps.domains, await deps.settings.get(), base), 200, { ...CACHE, "Content-Type": "application/xml; charset=utf-8" }));
+  app.get("/tools", async (c) => c.html(await toolsIndexPage(deps.domains, await deps.settings.get(), base), 200, CACHE));
+  app.get("/tools/:name", async (c) => {
+    const t = enabledTools(deps.domains, await deps.settings.get()).find(({ def }) => def.name === c.req.param("name"));
+    if (!t) return c.json({ error: "not_found", message: "See /tools" }, 404);
+    return c.html(await toolPage(t.def, t.price, base), 200, CACHE);
+  });
   app.get("/.well-known/402index-verify.txt", (c) => c.text(INDEX402_VERIFY_HASH, 200, CACHE));
   app.get("/", async (c) => c.text(llmsTxt(deps.domains, await deps.settings.get(), base), 200, CACHE));
 

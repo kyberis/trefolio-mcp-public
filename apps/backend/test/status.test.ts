@@ -3,7 +3,7 @@ import { FakeLightningNode, MemoryStores, SettingsCache } from "@trefolio/platfo
 import { createBackend } from "../src/app.ts";
 import { domains } from "../../orchestrator/src/registry.ts";
 import { config } from "../../orchestrator/test/helpers.ts";
-import { registryCheck, alarmsCheck, killSwitchCheck, lightningCheck, runChecks, snsCheck, httpCheck, lastPaymentCheck } from "../src/status.ts";
+import { x402Check, registryCheck, alarmsCheck, killSwitchCheck, lightningCheck, runChecks, snsCheck, httpCheck, lastPaymentCheck } from "../src/status.ts";
 
 const ORIGIN = "https://backend.trefolio.localhost";
 
@@ -52,6 +52,16 @@ describe("registry check", () => {
   it("ok when the registry lists the live version, warns when it is behind", async () => {
     expect(await registryCheck("https://mcp.x", fake("0.1.2", "0.1.2")).run()).toMatchObject({ state: "ok" });
     expect(await registryCheck("https://mcp.x", fake("0.1.3", "0.1.2")).run()).toMatchObject({ state: "warn", detail: expect.stringContaining("mcp-publisher") });
+  });
+});
+
+describe("x402 check", () => {
+  const supported = async () => new Response(JSON.stringify({ kinds: [{ x402Version: 2, scheme: "exact", network: "eip155:8453" }] }), { status: 200 });
+  it("warns while no wallet is set, ok when set and the facilitator supports Base", async () => {
+    expect(await x402Check(async () => "", supported).run()).toMatchObject({ state: "warn", detail: expect.stringMatching(/Configuración/) });
+    expect(await x402Check(async () => "0x209693Bc6afc0C5328bA36FaF03C514EF312287C", supported).run()).toMatchObject({ state: "ok", detail: expect.stringContaining("0x2096…287C") });
+    const none = async () => new Response(JSON.stringify({ kinds: [] }), { status: 200 });
+    expect(await x402Check(async () => "0x209693Bc6afc0C5328bA36FaF03C514EF312287C", none).run()).toMatchObject({ state: "fail" });
   });
 });
 

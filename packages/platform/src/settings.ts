@@ -7,7 +7,11 @@ export interface Settings {
   invoiceExpirySec: number;
   credits: { minSats: number; maxSats: number };
   tools: Record<string, ToolSettings>;
+  /** Base (EVM) address that receives USDC via x402. Empty = x402 off. Editable in the backend, applied within the cache TTL. */
+  x402PayTo: string;
 }
+
+export const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
 export const DEFAULT_SETTINGS: Settings = {
   paymentsEnabled: true,
@@ -15,6 +19,7 @@ export const DEFAULT_SETTINGS: Settings = {
   invoiceExpirySec: 600,
   credits: { minSats: 1000, maxSats: 1000000 },
   tools: {},
+  x402PayTo: "",
 };
 
 type ManifestLike = { tools: { name: string; priceSats: number }[] };
@@ -35,6 +40,7 @@ export function resolveSettings(stored: Settings | null, manifests: ManifestLike
     invoiceExpirySec: s.invoiceExpirySec ?? DEFAULT_SETTINGS.invoiceExpirySec,
     credits: { ...DEFAULT_SETTINGS.credits, ...(s.credits ?? {}) },
     tools,
+    x402PayTo: s.x402PayTo ?? DEFAULT_SETTINGS.x402PayTo,
   };
 }
 

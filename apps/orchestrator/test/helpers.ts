@@ -3,6 +3,7 @@ import { createEcbClient, MemoryCache } from "@trefolio/data";
 import type { DomainManifest } from "@trefolio/domain-sdk";
 import { fixtureFetch } from "../../../packages/data/test/fixture-fetch.ts";
 import { createOrchestrator } from "../src/app.ts";
+import type { Facilitator } from "../src/billing/x402.ts";
 import { domains as registryDomains } from "../src/registry.ts";
 
 export const config = {
@@ -15,7 +16,7 @@ export const config = {
   captureBodies: false,
 };
 
-export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<Settings>; now?: () => Date; toolTimeoutMs?: number; captureBodies?: boolean; originVerify?: string } = {}) {
+export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<Settings>; now?: () => Date; toolTimeoutMs?: number; captureBodies?: boolean; originVerify?: string; facilitator?: Facilitator } = {}) {
   const stores = new MemoryStores();
   const lightning = new FakeLightningNode();
   const domains = opts.domains ?? registryDomains;
@@ -25,7 +26,7 @@ export function makeApp(opts: { domains?: DomainManifest[]; settings?: Partial<S
   const ecb = createEcbClient({ fetch: fixtureFetch().fetch, cache: new MemoryCache() });
   const notices: PaymentNotice[] = [];
   const notifier = { async paymentReceived(n: PaymentNotice) { notices.push(n); } };
-  const app = createOrchestrator({ domains, stores, lightning, settings, config: { ...config, captureBodies: opts.captureBodies ?? false, originVerify: opts.originVerify }, services: { ecb }, now: () => clock(), toolTimeoutMs: opts.toolTimeoutMs, notifier });
+  const app = createOrchestrator({ domains, stores, lightning, settings, config: { ...config, captureBodies: opts.captureBodies ?? false, originVerify: opts.originVerify }, services: { ecb }, now: () => clock(), toolTimeoutMs: opts.toolTimeoutMs, notifier, ...(opts.facilitator ? { facilitator: opts.facilitator } : {}) });
   return { app, stores, lightning, notices, setNow: (f: () => Date) => { clock = f; } };
 }
 

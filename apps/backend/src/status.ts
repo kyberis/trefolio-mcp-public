@@ -109,3 +109,16 @@ export const registryCheck = (publicBase: string, fetchFn: (u: string) => Promis
       : { state: "warn", detail: `en vivo ${live.version}, registro tiene ${versions.join(", ") || "nada"}: correr mcp-publisher publish` };
   },
 });
+
+/** USDC via x402: wallet configured in settings and the facilitator still supports exact payments on Base. */
+export const x402Check = (payTo: () => Promise<string>, fetchFn: (u: string) => Promise<Response> = (u) => fetch(u), facilitator = "https://facilitator.payai.network"): StatusCheck => ({
+  name: "Cobro USDC (x402, PayAI)",
+  async run() {
+    const addr = await payTo();
+    if (!addr) return { state: "warn", detail: "apagado: cargá tu dirección de Base en Configuración" };
+    const r = (await (await fetchFn(`${facilitator}/supported`)).json()) as { kinds?: { x402Version: number; scheme: string; network: string }[] };
+    const ok = (r.kinds ?? []).some((k) => k.x402Version === 2 && k.scheme === "exact" && k.network === "eip155:8453");
+    const short = `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+    return ok ? { state: "ok", detail: `cobrando a ${short}; facilitador soporta Base` } : { state: "fail", detail: `el facilitador ya no lista exact en Base (wallet ${short})` };
+  },
+});

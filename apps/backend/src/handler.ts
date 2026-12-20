@@ -6,7 +6,7 @@ import { ListSubscriptionsByTopicCommand, SNSClient } from "@aws-sdk/client-sns"
 import { createLightningNode, DynamoStores, loadConfig, SettingsCache } from "@trefolio/platform";
 import { domains } from "../../orchestrator/src/registry.ts";
 import { createBackend } from "./app.ts";
-import { alarmsCheck, dynamoCheck, httpCheck, killSwitchCheck, lastPaymentCheck, lightningCheck, registryCheck, snsCheck, type StatusCheck } from "./status.ts";
+import { x402Check, alarmsCheck, dynamoCheck, httpCheck, killSwitchCheck, lastPaymentCheck, lightningCheck, registryCheck, snsCheck, type StatusCheck } from "./status.ts";
 
 let ready: Promise<ReturnType<typeof handle>> | undefined;
 
@@ -15,11 +15,11 @@ async function init() {
   const stores = new DynamoStores(config.dynamo);
   const settings = new SettingsCache(stores, domains, { ttlMs: 0 });
   const now = () => new Date();
-  return handle(createBackend({ stores, settings, domains, config, now, status: await statusChecks(config, stores, now) }));
+  return handle(createBackend({ stores, settings, domains, config, now, status: await statusChecks(config, stores, settings, now) }));
 }
 
 /** Live checks for /status: phoenixd through the tunnel, public endpoints, AWS state. All read-only. */
-async function statusChecks(config: Awaited<ReturnType<typeof loadConfig>>, stores: DynamoStores, now: () => Date): Promise<StatusCheck[]> {
+async function statusChecks(config: Awaited<ReturnType<typeof loadConfig>>, stores: DynamoStores, settings: SettingsCache, now: () => Date): Promise<StatusCheck[]> {
   const env = process.env;
   const pub = env.PUBLIC_BASE_URL ?? "https://mcp.trefolio.com";
   const lambda = new LambdaClient({});
@@ -51,6 +51,7 @@ async function statusChecks(config: Awaited<ReturnType<typeof loadConfig>>, stor
       },
     }),
     registryCheck(pub),
+    x402Check(async () => (await settings.get()).x402PayTo),
   ];
   if (env.ALARMS_TOPIC_ARN) {
     checks.push(snsCheck({

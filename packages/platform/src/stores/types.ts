@@ -22,7 +22,9 @@ export interface PaymentEvent {
   paymentHash: string;
   tool: string;
   sats: number;
-  method: "l402" | "credits_purchase";
+  /** USDC amount (x402 payments only). */
+  usdc?: number;
+  method: "l402" | "credits_purchase" | "x402";
   client: string;
 }
 

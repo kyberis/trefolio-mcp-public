@@ -20,9 +20,12 @@ export async function handleMcp(req: Request, deps: AppDeps, scope: DomainManife
   const domains = scope === "all" ? deps.domains : scope;
   const auth = parseAuthorization(req.headers.get("authorization"));
 
-  const toResult = (out: { status: number; body: Record<string, unknown> }) => ({
+  const toResult = (out: { status: number; body: Record<string, unknown>; structured?: Record<string, unknown>; meta?: Record<string, unknown> }) => ({
     isError: out.status >= 400,
     content: [{ type: "text" as const, text: JSON.stringify(out.body) }],
+    // x402 MCP transport: PaymentRequired as structuredContent (error results skip output validation), settlement in _meta.
+    ...(out.structured ? { structuredContent: out.structured } : {}),
+    ...(out.meta ? { _meta: out.meta } : {}),
   });
 
   for (const { def, price } of enabledTools(domains, settings)) {
@@ -34,9 +37,10 @@ export async function handleMcp(req: Request, deps: AppDeps, scope: DomainManife
         inputSchema: { ...def.input.shape, ...PAYMENT_ARGS },
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
-      async (args: Record<string, unknown>) => {
+      async (args: Record<string, unknown>, extra: { _meta?: Record<string, unknown> }) => {
         const { l402, credits_token, ...rest } = args as { l402?: string; credits_token?: string };
-        return toResult(await executeCall({ tool: def.name, args: rest, l402: l402 ?? auth.l402, creditsToken: credits_token ?? auth.creditsToken, headers: req.headers, transport: "mcp" }, deps));
+        const x402Raw = extra?._meta?.["x402/payment"];
+        return toResult(await executeCall({ tool: def.name, args: rest, l402: l402 ?? auth.l402, creditsToken: credits_token ?? auth.creditsToken, headers: req.headers, transport: "mcp", ...(x402Raw !== undefined ? { x402: { raw: x402Raw, via: "mcp" as const } } : {}) }, deps));
       },
     );
   }

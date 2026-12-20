@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import type { DomainManifest } from "@trefolio/domain-sdk";
-import { originAllowed, viewerIp, type Config, type Settings, type SettingsCache, type Stores, type DayStats } from "@trefolio/platform";
+import { originAllowed, viewerIp, type Config, type Settings, type SettingsCache, type Stores, type DayStats, type TrafficAgent, type CallEvent } from "@trefolio/platform";
 import { clearSession, issueSession, passwordMatches, validSession } from "./auth.ts";
 import { html, layout, num } from "./views.ts";
 
@@ -115,6 +115,7 @@ export function createBackend(deps: BackendDeps) {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(c.req.query("day") ?? "") ? c.req.query("day")! : dayOf(now);
     const days = [...(await deps.stores.traffic(minusDays(now, 29), dayOf(now)))].reverse();
     const agents = await deps.stores.trafficAgents(day);
+    const funnel = funnelOf(agents, await deps.stores.listCalls(day, 5000));
     const routes = new Map<string, number>();
     for (const d of days) for (const [k, v] of Object.entries(d.routes)) routes.set(k, (routes.get(k) ?? 0) + v);
     const mcp = (d: { routes: Record<string, number> }, m: string) => d.routes[`mcp:${m}`] ?? 0;
@@ -127,6 +128,12 @@ export function createBackend(deps: BackendDeps) {
       <h3>Por ruta</h3>
       <table><tr><th>Ruta</th><th class="num">Pedidos</th></tr>
       ${[...routes.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => html`<tr><td><code>${k}</code></td><td class="num">${num(v)}</td></tr>`)}</table>
+      <h3>Embudo del ${day}</h3>
+      <p class="muted">Agentes (por User-Agent) que llegaron a cada paso. Calculado al leer, sin escrituras extra.</p>
+      <table><tr><th>Grupo</th><th class="num">initialize</th><th class="num">tools/list</th><th class="num">llamó herramienta</th><th class="num">recibió factura</th><th class="num">pagó</th></tr>
+      ${(["human", "bot"] as const).map((g) => html`<tr><td>${g === "human" ? "Clientes (no bots)" : "Bots"}</td>${STAGES.map((st) => html`<td class="num">${num(funnel.filter((f) => f.group === g && f.stages[st]).length)}</td>`)}</tr>`)}</table>
+      <table><tr><th>User-Agent</th><th>Grupo</th>${STAGES.map((st) => html`<th>${st}</th>`)}</tr>
+      ${funnel.filter((f) => f.group === "human" || f.stages.call).map((f) => html`<tr><td>${f.userAgent || "(vacío)"}</td><td>${f.group === "bot" ? "bot" : "cliente"}</td>${STAGES.map((st) => html`<td>${f.stages[st] ? "✓" : ""}</td>`)}</tr>`)}</table>
       <h3>Agentes del ${day}</h3>
       <form><input type="date" name="day" value="${day}"> <button>Ver</button></form>
       <table><tr><th>User-Agent</th><th class="num">Pedidos</th><th>Primero</th><th>Último</th><th>Rutas</th></tr>
@@ -226,6 +233,33 @@ export function createBackend(deps: BackendDeps) {
   });
 
   return app;
+}
+
+const STAGES = ["initialize", "list", "call", "challenge", "paid"] as const;
+type Stage = (typeof STAGES)[number];
+/** Directory crawlers, probes and scripts: none of them will pay. */
+const BOT_UA = /bot|crawl|spider|probe|scanner|verif|census|liveness|index|scout|check|monitor|curl|wget|python-requests|undici|^node$|^$/i;
+
+function funnelOf(agents: TrafficAgent[], calls: CallEvent[]) {
+  const byUa = new Map<string, { userAgent: string; group: "bot" | "human"; stages: Record<Stage, boolean> }>();
+  const get = (ua: string) => {
+    let f = byUa.get(ua);
+    if (!f) byUa.set(ua, (f = { userAgent: ua, group: BOT_UA.test(ua) ? "bot" : "human", stages: { initialize: false, list: false, call: false, challenge: false, paid: false } }));
+    return f;
+  };
+  for (const a of agents) {
+    const f = get(a.userAgent);
+    f.stages.initialize ||= a.routes.includes("mcp:initialize");
+    f.stages.list ||= a.routes.includes("mcp:tools/list");
+    f.stages.call ||= a.routes.some((r) => r === "mcp:tools/call" || r.startsWith("rest:"));
+  }
+  for (const c of calls) {
+    const f = get(c.userAgent);
+    if (c.tool !== "get_pricing" && c.tool !== "get_balance") f.stages.call = true;
+    if (c.outcome === "challenge") f.stages.challenge = true;
+    if (c.outcome === "paid" || c.outcome === "credits") f.stages.paid = true;
+  }
+  return [...byUa.values()].sort((a, b) => STAGES.filter((s) => b.stages[s]).length - STAGES.filter((s) => a.stages[s]).length);
 }
 
 function loginForm(error?: string) {

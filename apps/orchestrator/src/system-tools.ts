@@ -2,6 +2,7 @@ import { z } from "zod";
 import { newCreditsToken } from "@trefolio/platform";
 import type { AppDeps } from "./deps.ts";
 import { pricingDoc } from "./discovery.ts";
+import { logPayment } from "./billing/payment-log.ts";
 
 export type SystemResult = { status: number; body: Record<string, unknown> };
 
@@ -52,6 +53,7 @@ export async function activate(token: string, deps: AppDeps) {
   const st = await deps.stores.activateCredits(token, (h) => deps.lightning.isPaid(h));
   if (st?.activatedNow) {
     await deps.stores.recordPayment({ at: deps.now().toISOString(), paymentHash: st.paymentHash, tool: "buy_credits", sats: st.balance, method: "credits_purchase", client: "" });
+    logPayment("buy_credits", st.balance, "credits_purchase");
   }
   return st;
 }

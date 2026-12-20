@@ -216,3 +216,33 @@ describe("client identity, trial, rate limit, blocking", () => {
   });
 });
 
+
+describe("payment alert log line", () => {
+  const capture = () => {
+    const lines: string[] = [];
+    const orig = console.log;
+    console.log = (...a: unknown[]) => { lines.push(a.map(String).join(" ")); };
+    return { lines, restore: () => { console.log = orig; } };
+  };
+  const events = (lines: string[]) => lines.flatMap((l) => { try { const j = JSON.parse(l); return j.event === "payment" ? [j] : []; } catch { return []; } });
+
+  it("logs one line per received payment with tool, sats and method only", async () => {
+    const { app, lightning, stores } = makeApp();
+    const cap = capture();
+    try {
+      const first = await rest(app, "pt_capital_gains", capitalGainsArgs);
+      const { macaroon } = parseChallenge(first.res);
+      const preimage = lightning.pay(hashOf(macaroon));
+      await rest(app, "pt_capital_gains", capitalGainsArgs, { authorization: `L402 ${macaroon}:${preimage}` });
+      const buy = await callTool(app, "buy_credits", { amount_sats: 1000 });
+      lightning.pay(stores.credits.get(buy.json.credits_token)!.paymentHash);
+      await callTool(app, "get_balance", { credits_token: buy.json.credits_token });
+      await rest(app, "pt_crypto_gains", capitalGainsArgs, { authorization: `Bearer ${buy.json.credits_token}` });
+    } finally { cap.restore(); }
+    expect(events(cap.lines)).toEqual([
+      { event: "payment", tool: "pt_capital_gains", sats: 500, method: "l402" },
+      { event: "payment", tool: "buy_credits", sats: 1000, method: "credits_purchase" },
+    ]);
+    expect(cap.lines.join("\n")).not.toContain("AAPL");
+  });
+});

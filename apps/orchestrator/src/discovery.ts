@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DomainManifest } from "@trefolio/domain-sdk";
 import type { Settings } from "@trefolio/platform";
 import { describeWithPrice } from "./deps.ts";
-import { systemTools } from "./system-tools.ts";
+import { CREDITS_BONUS, systemTools } from "./system-tools.ts";
 
 const NAME = "com.trefolio/finance-tools";
 const TITLE = "Trefolio finance tools for agents";
@@ -29,6 +29,7 @@ export function pricingDoc(domains: DomainManifest[], s: Settings, base: string)
       summary: describeWithPrice(def, price).split("\n")[0],
       mcp_endpoint: `${base}${domain.endpoint}`, rest_endpoint: `${base}/v1/${def.name}`, free_trial_per_day: trial,
     })),
+    credits_bonus: CREDITS_BONUS,
     free_tools: Object.keys(systemTools),
   };
 }

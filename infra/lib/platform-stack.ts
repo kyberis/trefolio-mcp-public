@@ -21,6 +21,8 @@ export interface PlatformProps extends StackProps {
   alertEmail: string;
   distDir: string;
   certificate: acm.ICertificate;
+  /** Lambda@Edge version (us-east-1) that restores WWW-Authenticate on the orchestrator's responses. */
+  restoreWwwAuth: lambda.IVersion;
   reservedConcurrency?: number;
   originVersion?: string;
 }
@@ -30,17 +32,6 @@ const VIEWER_IP_FN = `function handler(event) {
   var request = event.request;
   request.headers["x-trefolio-viewer-ip"] = { value: event.viewer.ip };
   return request;
-}`;
-
-/** Viewer-response: Lambda Function URLs rename WWW-Authenticate to x-amzn-remapped-www-authenticate; standard L402 clients need the original. */
-export const RESTORE_WWW_AUTH_FN = `function handler(event) {
-  var response = event.response;
-  var remapped = response.headers["x-amzn-remapped-www-authenticate"];
-  if (remapped) {
-    response.headers["www-authenticate"] = { value: remapped.value };
-    delete response.headers["x-amzn-remapped-www-authenticate"];
-  }
-  return response;
 }`;
 
 /** Cost kill switch: throttles our Lambdas to zero. Undo with `aws lambda delete-function-concurrency --function-name <fn>`. */
@@ -84,11 +75,6 @@ export class PlatformStack extends Stack {
       code: cloudfront.FunctionCode.fromInline(VIEWER_IP_FN),
       runtime: cloudfront.FunctionRuntime.JS_2_0,
       comment: "Sets x-trefolio-viewer-ip from the real viewer IP",
-    });
-    const restoreWwwAuth = new cloudfront.Function(this, "RestoreWwwAuthenticate", {
-      code: cloudfront.FunctionCode.fromInline(RESTORE_WWW_AUTH_FN),
-      runtime: cloudfront.FunctionRuntime.JS_2_0,
-      comment: "Restores WWW-Authenticate renamed by Lambda Function URLs",
     });
 
     // CloudFront only forwards Authorization (L402 / Bearer credits) if it is part of the cache key.
@@ -158,11 +144,9 @@ export class PlatformStack extends Stack {
           // The backend never needs Authorization (cookie session) and must never be cached.
           cachePolicy: name === "orchestrator" ? withAuthorization : cloudfront.CachePolicy.CACHING_DISABLED,
           originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-          functionAssociations: [
-            { function: viewerIp, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST },
-            // Only the orchestrator answers 402 with an L402 challenge.
-            ...(name === "orchestrator" ? [{ function: restoreWwwAuth, eventType: cloudfront.FunctionEventType.VIEWER_RESPONSE }] : []),
-          ],
+          functionAssociations: [{ function: viewerIp, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
+          // Only the orchestrator answers 402 with an L402 challenge.
+          ...(name === "orchestrator" ? { edgeLambdas: [{ functionVersion: p.restoreWwwAuth, eventType: cloudfront.LambdaEdgeEventType.ORIGIN_RESPONSE }] } : {}),
         },
       });
       new CfnOutput(this, `${name}Cname`, {

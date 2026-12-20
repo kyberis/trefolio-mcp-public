@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { buildApp } from "../lib/app.ts";
-import { KILL_SWITCH_FN, RESTORE_WWW_AUTH_FN } from "../lib/platform-stack.ts";
+import { KILL_SWITCH_FN } from "../lib/platform-stack.ts";
+import { RESTORE_WWW_AUTH_EDGE } from "../lib/certs-stack.ts";
 
 const ENV = { account: "123456789012", region: "eu-west-1" };
 
@@ -180,18 +181,39 @@ describe("cloudfront", () => {
     expect(fn.FunctionCode).toContain("x-trefolio-viewer-ip");
     expect(fn.FunctionConfig.Runtime).toBe("cloudfront-js-2.0");
   });
-  it("orchestrator restores WWW-Authenticate on responses (Lambda URLs rename it to x-amzn-remapped-www-authenticate)", () => {
+  // CloudFront never runs viewer-response functions when the origin answers >= 400 (our 402), so this must be Lambda@Edge origin-response.
+  it("orchestrator restores WWW-Authenticate with a Lambda@Edge origin-response function", () => {
     const dists = resources(t).filter(([, r]) => r.Type === "AWS::CloudFront::Distribution").map(([, r]) => r.Properties.DistributionConfig);
     const mcp = dists.find((d) => d.Aliases[0] === "mcp.trefolio.com")!;
-    expect(mcp.DefaultCacheBehavior.FunctionAssociations.map((a: any) => a.EventType).sort()).toEqual(["viewer-request", "viewer-response"]);
+    const backend = dists.find((d) => d.Aliases[0] === "backend.trefolio.com")!;
+    expect(mcp.DefaultCacheBehavior.FunctionAssociations.map((a: any) => a.EventType)).toEqual(["viewer-request"]);
+    expect(mcp.DefaultCacheBehavior.LambdaFunctionAssociations.map((a: any) => a.EventType)).toEqual(["origin-response"]);
+    expect(backend.DefaultCacheBehavior.LambdaFunctionAssociations).toBeUndefined();
+    expect(resources(t).some(([, r]) => r.Type === "AWS::CloudFront::Function" && String(r.Properties?.FunctionCode).includes("remapped"))).toBe(false);
   });
-  it("the restore function copies the remapped header back and drops the remapped one", () => {
-    const handler = new Function(`${RESTORE_WWW_AUTH_FN}; return handler;`)();
-    const res = handler({ response: { statusCode: 402, headers: { "x-amzn-remapped-www-authenticate": { value: 'L402 macaroon="m", invoice="lnbc1"' } } } });
-    expect(res.headers["www-authenticate"]).toEqual({ value: 'L402 macaroon="m", invoice="lnbc1"' });
+  it("the edge function lives in us-east-1, cannot write logs, and trusts only Lambda and Lambda@Edge", () => {
+    const fns = resources(certs).filter(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.Code?.ZipFile === RESTORE_WWW_AUTH_EDGE);
+    expect(fns).toHaveLength(1);
+    const fn = fns[0][1].Properties;
+    expect(fn.MemorySize).toBe(128);
+    certs.resourceCountIs("AWS::Lambda::Version", 1);
+    const [roleId, roleRes] = resources(certs).find(([id]) => id === fn.Role["Fn::GetAtt"][0])!;
+    const role = roleRes.Properties;
+    expect(role.AssumeRolePolicyDocument.Statement.flatMap((s: any) => [s.Principal.Service].flat()).sort()).toEqual(["edgelambda.amazonaws.com", "lambda.amazonaws.com"]);
+    expect(role.ManagedPolicyArns ?? []).toEqual([]);
+    expect(role.Policies ?? []).toEqual([]);
+    const attached = resources(certs).filter(([, r]) => r.Type === "AWS::IAM::Policy" && JSON.stringify(r.Properties.Roles).includes(roleId));
+    expect(attached).toEqual([]);
+  });
+  it("the edge handler copies the remapped header back and drops the remapped one", async () => {
+    const mod = { exports: {} as any };
+    new Function("exports", "module", RESTORE_WWW_AUTH_EDGE)(mod.exports, mod);
+    const ev = (headers: any) => ({ Records: [{ cf: { response: { status: "402", headers } } }] });
+    const res = await mod.exports.handler(ev({ "x-amzn-remapped-www-authenticate": [{ key: "x-amzn-Remapped-WWW-Authenticate", value: 'L402 macaroon="m", invoice="lnbc1"' }] }));
+    expect(res.headers["www-authenticate"]).toEqual([{ key: "WWW-Authenticate", value: 'L402 macaroon="m", invoice="lnbc1"' }]);
     expect(res.headers["x-amzn-remapped-www-authenticate"]).toBeUndefined();
-    const plain = handler({ response: { statusCode: 200, headers: { "content-type": { value: "application/json" } } } });
-    expect(plain.headers).toEqual({ "content-type": { value: "application/json" } });
+    const plain = await mod.exports.handler(ev({ "content-type": [{ key: "Content-Type", value: "application/json" }] }));
+    expect(plain.headers).toEqual({ "content-type": [{ key: "Content-Type", value: "application/json" }] });
   });
   it("one DNS-validated certificate in us-east-1 for both hosts", () => {
     certs.hasResourceProperties("AWS::CertificateManager::Certificate", {

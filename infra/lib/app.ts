@@ -31,6 +31,7 @@ export function buildApp(app: App, o: AppOptions) {
     alertEmail: o.alertEmail,
     distDir: o.distDir,
     certificate: certs.certificate,
+    restoreWwwAuth: certs.restoreWwwAuth,
     reservedConcurrency: o.reservedConcurrency,
     originVersion: o.originVersion,
   });
